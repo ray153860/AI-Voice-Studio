@@ -15,7 +15,7 @@ PAGE = """<!doctype html>
 <section><h2>人声与伴奏混合</h2><select id="mixProject" onchange="loadMixAssets()"><option value="">不关联项目</option></select><label>人声<select id="mixVoiceAsset"><option value="">上传人声或选择项目素材</option></select><input id="mixVocals" type="file" accept="audio/*"></label><label>伴奏<select id="mixBackingAsset"><option value="">上传伴奏或选择项目素材</option></select><input id="mixAccompaniment" type="file" accept="audio/*"></label><input id="mixVocalGain" type="number" value="0" step="0.5" placeholder="人声增益 dB"><input id="mixAccompanimentGain" type="number" value="0" step="0.5" placeholder="伴奏增益 dB"><button onclick="runMix()">对齐并混合</button><pre id="mixResult">等待任务</pre><audio id="mixPlayer" controls hidden></audio></section>
 <section><h2>原创演唱</h2><select id="singingProject"><option value="">不关联项目</option></select><input id="midiFile" type="file" accept=".mid,.midi"><button onclick="inspectMidi()">解析 MIDI</button><textarea id="singingLyrics" placeholder="歌词；中文按单字、拉音用 -，英文按空格分词" style="width:100%;min-height:70px"></textarea><button onclick="alignSinging()">对齐歌词与 MIDI</button><button onclick="createDsDraft()">生成 DS 草稿</button><pre id="midiResult">可验证 BPM、音符、时长、休止和歌词音节对齐；DS 草稿仍需按目标模型字典完成音素化</pre><input id="singingDs" type="file" accept=".ds"><button onclick="validateSingingDs()">校验 DS 文件</button><input id="singingExperiment" placeholder="DiffSinger 实验/模型名称"><input id="singingSpeaker" placeholder="说话人名称（可选）"><input id="singingKey" type="number" value="0" placeholder="移调半音"><button onclick="runSinging()">提交 DiffSinger 任务</button><pre id="singingResult">DS 校验不等于目标模型兼容或真实推理成功；提交任务仍需要外部 DiffSinger 环境和合法唱声模型</pre><audio id="singingPlayer" controls hidden></audio></section>
 <section><h2>音频质量筛查</h2><input id="qualityFile" type="file" accept="audio/*"><button onclick="analyzeQuality()">分析客观指标</button><pre id="qualityResult">检查峰值、削波、静音占比、内部静音段和采样突变；不能替代试听</pre></section>
-<section><h2>处理前后比较</h2><input id="compareBefore" type="file" accept="audio/*"><input id="compareAfter" type="file" accept="audio/*"><button onclick="compareQuality()">比较客观指标</button><pre id="compareResult">差值只描述信号变化，不自动判断听感优劣</pre></section>
+<section><h2>处理前后比较</h2><input id="compareBefore" type="file" accept="audio/*"><input id="compareAfter" type="file" accept="audio/*"><button onclick="compareQuality()">比较客观指标</button><div id="gapReview"></div><audio id="gapPlayer" controls hidden></audio><pre id="compareResult">差值只描述信号变化，不自动判断听感优劣</pre></section>
 <section><h2>RVC 训练</h2><select id="trainingProject"><option value="">不关联项目</option></select><input id="datasetName" placeholder="数据集名称"><input id="datasetLicense" placeholder="数据授权/许可证（必填）"><input id="datasetFiles" type="file" accept="audio/*" multiple><button onclick="importDataset()">登记训练音频</button><pre id="datasets">尚未登记数据集</pre><select id="trainingDataset"><option value="">请选择训练数据集</option></select><input id="trainingModel" placeholder="模型名称（英文/数字/下划线/连字符）"><input id="trainingEpochs" type="number" value="200" min="1"><input id="trainingBatch" type="number" value="4" min="1"><button onclick="runTraining()">提交 RVC 训练任务</button><pre id="trainingResult">需要配置外部 Applio 环境；当前真实训练未验证</pre></section>
 <section><h2>模型登记</h2><select id="modelType"><option value="rvc">RVC</option><option value="gpt-sovits">GPT-SoVITS</option><option value="singing">唱声模型</option></select><input id="modelLicense" placeholder="模型许可证/授权说明（必填）"><input id="modelSource" placeholder="来源 URL"><input id="modelFile" type="file"><button onclick="registerModel()">登记模型文件</button><pre id="models">加载中…</pre></section>
 <section><h2>任务控制</h2><input id="jobControlId" placeholder="任务 ID"><button onclick="retryJob()">重新执行任务</button><button onclick="cancelJob()">取消任务</button><pre id="jobControlResult">当前全部工作流任务均支持按原始参数重新执行；缺失输入、模型或引擎时会明确提示</pre></section>
@@ -74,7 +74,53 @@ async function createDsDraft(){if(!midiFile.files[0])return show('midiResult','�
 async function validateSingingDs(){if(!singingDs.files[0])return show('singingResult','请选择 DiffSinger DS 文件');const d=new FormData();d.append('ds_file',singingDs.files[0]);try{show('singingResult',await json('/api/singing/ds-validate',{method:'POST',body:d}))}catch(e){show('singingResult',e.message)}}
 async function runSinging(){if(!singingDs.files[0])return show('singingResult','请选择 DiffSinger DS 文件');const d=new FormData();d.append('ds_file',singingDs.files[0]);d.append('experiment',singingExperiment.value);d.append('speaker',singingSpeaker.value);d.append('key',singingKey.value);d.append('project_id',singingProject.value);try{const job=await json('/api/workflow/singing',{method:'POST',body:d});show('singingResult',job);pollSimple(job.id,'singingResult',singingPlayer)}catch(e){show('singingResult',e.message)}}
 async function analyzeQuality(){if(!qualityFile.files[0])return show('qualityResult','请选择音频文件');const d=new FormData();d.append('file',qualityFile.files[0]);try{show('qualityResult',await json('/api/audio/analyze',{method:'POST',body:d}))}catch(e){show('qualityResult',e.message)}}
-async function compareQuality(){if(!compareBefore.files[0]||!compareAfter.files[0])return show('compareResult','请选择处理前后两个音频');const d=new FormData();d.append('before',compareBefore.files[0]);d.append('after',compareAfter.files[0]);try{show('compareResult',await json('/api/audio/compare',{method:'POST',body:d}))}catch(e){show('compareResult',e.message)}}
+let comparisonVersion=0;
+function clearReview(){
+  comparisonVersion++;
+  show('compareResult','请选择处理前后两个音频');
+  gapReview.replaceChildren();
+  gapPlayer.pause();
+  if(gapPlayer.src)URL.revokeObjectURL(gapPlayer.src);
+  gapPlayer.removeAttribute('src');
+  gapPlayer.hidden=true;
+}
+compareBefore.addEventListener('change',clearReview);
+compareAfter.addEventListener('change',clearReview);
+async function compareQuality(){
+  clearReview();
+  const version=comparisonVersion;
+  const before=compareBefore.files[0],after=compareAfter.files[0];
+  if(!before||!after)return show('compareResult','请选择处理前后两个音频');
+  const d=new FormData();
+  d.append('before',before);
+  d.append('after',after);
+  show('compareResult','正在对比…');
+  try{
+    const report=await json('/api/audio/compare',{method:'POST',body:d});
+    if(version!==comparisonVersion)return;
+    show('compareResult',report);
+    const gaps=report.new_silence;
+    gapReview.textContent='疑似新增静音 '+gaps.count+' 处，时长变化 '+report.duration_delta_ms+' ms。请确认两轨起点一致。最多显示前 100 处。';
+    for(const gap of gaps.segments){
+      const row=document.createElement('div');
+      row.textContent=gap.start_ms+' – '+gap.end_ms+' ms ';
+      for(const [label,file] of [['听原声',before],['听处理后',after]]){
+        const button=document.createElement('button');
+        button.textContent=label;
+        button.onclick=()=>{
+          gapPlayer.pause();
+          if(gapPlayer.src)URL.revokeObjectURL(gapPlayer.src);
+          gapPlayer.src=URL.createObjectURL(file);
+          gapPlayer.hidden=false;
+          gapPlayer.currentTime=Math.max(0,gap.start_ms/1000-0.5);
+          gapPlayer.play().catch(e=>{if(e.name!=='AbortError')button.textContent='请用支持此格式的播放器试听'});
+        };
+        row.append(button);
+      }
+      gapReview.append(row);
+    }
+  }catch(e){if(version===comparisonVersion)show('compareResult',e.message)}
+}
 async function importDataset(){if(!datasetFiles.files.length)return show('datasets','请选择授权训练音频');const d=new FormData();d.append('name',datasetName.value);d.append('license_name',datasetLicense.value);for(const file of datasetFiles.files)d.append('files',file);try{const result=await json('/api/datasets',{method:'POST',body:d});trainingDataset.value=result.id;show('datasets',result);refresh()}catch(e){show('datasets',e.message)}}
 async function runTraining(){const d=new FormData();d.append('dataset_id',trainingDataset.value);d.append('model_name',trainingModel.value);d.append('total_epoch',trainingEpochs.value);d.append('batch_size',trainingBatch.value);d.append('project_id',trainingProject.value);try{const job=await json('/api/workflow/train-rvc',{method:'POST',body:d});show('trainingResult',job);pollSimple(job.id,'trainingResult')}catch(e){show('trainingResult',e.message)}}
 async function registerModel(){const d=new FormData();d.append('model_type',modelType.value);d.append('license_name',modelLicense.value);d.append('source_url',modelSource.value);if(!modelFile.files[0])return show('models','请选择模型文件');d.append('file',modelFile.files[0]);try{const m=await json('/api/models',{method:'POST',body:d});show('models',m);refresh()}catch(e){show('models',e.message)}}

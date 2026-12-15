@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Locate new interior silence against the source vocal, report duration changes and preview aligned A/B clips.
+
 - Resample vocals to the backing rate and combine mono and stereo tracks without collapsing stereo.
 
 - Mix uploaded files and project assets independently on either track. Recheck project ownership on retry.

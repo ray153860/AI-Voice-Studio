@@ -50,3 +50,38 @@ def test_pitch_analysis_detects_one_octave_change():
     assert 210 < result["pitch_low_hz"] < 230
     assert 420 < result["pitch_high_hz"] < 460
     assert 10 < result["range_semitones"] < 14
+
+
+def test_localizes_only_new_silence_across_sample_rates(tmp_path):
+    before, after = tmp_path / "source.wav", tmp_path / "output.wav"
+    for path, rate in ((before, 11025), (after, 16000)):
+        audio = np.full((rate * 10, 2), [0.2, -0.2])
+        audio[:rate] = audio[-rate:] = 0
+        audio[2 * rate:3 * rate] = 0
+        if path == after:
+            audio[8 * rate:8 * rate + rate // 10] = 0
+            audio[5 * rate:5 * rate + rate // 25] = 0
+        sf.write(path, audio, rate)
+    result = compare_audio(before, after)
+    assert result["after"]["interior_silent_gaps"] == 2
+    assert result["new_silence"]["segments"] == [{"start_ms": 8000, "end_ms": 8100}]
+    assert result["new_silence"]["count"] == 1
+
+
+def test_shorter_source_does_not_create_candidates(tmp_path):
+    source, output = tmp_path / "a.wav", tmp_path / "b.wav"
+    sf.write(source, np.full(800, 0.25), 8000)
+    signal = np.full(4000, 0.25)
+    signal[1600:2400] = 0
+    sf.write(output, signal, 8000)
+    report = compare_audio(source, output)
+    assert report["new_silence"]["count"] == 0
+    assert report["duration_delta_ms"] == 400
+
+
+def test_segment_limit_preserves_total(tmp_path):
+    path = tmp_path / "repeated.wav"
+    sf.write(path, np.tile(np.repeat([0.2, 0., 0.2], 480), 105), 8000)
+    result = analyze_audio(path)
+    assert result["interior_silent_gaps"] == 105
+    assert len(result["silence_segments"]) == 100

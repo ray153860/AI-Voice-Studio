@@ -454,6 +454,7 @@ def test_audio_compare_removes_temporary_files_after_success(tmp_path, monkeypat
     )
 
     assert response.status_code == 200
+    assert response.json()["new_silence"] == {"count": 0, "segments": []}
     assert not list(tmp_path.iterdir())
 
 
@@ -1656,6 +1657,7 @@ def test_cover_workflow_with_simulated_ai_adapters(tmp_path, monkeypatch):
     assert job["progress"] == 100
     assert job["progress_stage"] == "mix"
     assert job["project_id"] == "cover-project"
+    assert "new_silence" in job["result"]["quality"]
     assert job["result"]["stages"] == ["separation", "voice_conversion", "quality_comparison", "mix"]
     assert job["result"]["engines"] == {"separation": "simulated-demucs", "voice_conversion": "simulated-applio"}
     assert job["result"]["chunking"]["chunk_count"] == 3

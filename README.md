@@ -25,9 +25,15 @@
 - Applio 训练已包含授权音频数据集登记、官方四阶段后台任务和训练产物自动登记；当前只通过模拟外部进程验证，没有执行真实训练。
 - 原创演唱已提供单声部 MIDI 与歌词音节对齐、休止/节拍时间线、保留音高/时长/休止/连音的 DiffSinger DS 草稿下载，以及逐段 DS 结构校验和任务入口。校验会检查音符、时长、连音、音素数量关系，并区分“草稿缺少模型音素字段”和“字段齐全但模型字典兼容性未验证”；草稿仍缺少目标模型字典对应的 `ph_seq`、`ph_dur`、`ph_num`，当前尚未完成语言音素化、推理就绪 DS 自动生成和真实唱声验证。
 
+## 定位疑似断音
+
+在「处理前后比较」中按顺序选择起点对齐的原人声与转换人声，点击比较。每个候选段可从起点前 0.5 秒切换试听，播放格式取决于浏览器。翻唱任务也在混音前记录 result.quality.new_silence。
+
+每 20 ms 比较一次，连续至少 3 帧原声达到 −40 dBFS、输出低于 −60 dBFS 才列为候选。排除首尾静音，仅比较重叠部分，保留总数和前 100 段时间。时长差为处理后减处理前。延迟、变速或主动降噪可能误报，短断音、尾字截断和轻声可能漏报。需试听确认，程序不会自动填补静音。
+
 ## 运行
 
-Python 3.11+。在隔离开发环境安装 `pip install -e .` 后运行 `python -m voice_studio`，浏览器打开 `http://127.0.0.1:8765`。仅需 FastAPI、Uvicorn、NumPy、SoundFile；没有大型模型或 GPU 依赖。开发期数据默认写入仓库的 `work/runtime`；可通过 `AI_VOICE_STUDIO_DATA_DIR` 指定独立数据目录。
+Python 3.11+。在隔离开发环境安装 `pip install -e .` 后运行 `python -m voice_studio`，浏览器打开 `http://127.0.0.1:8765`。运行依赖见 pyproject.toml，包括 SciPy、FastAPI、Uvicorn、NumPy 和 SoundFile；没有大型模型或 GPU 依赖。开发期数据默认写入仓库的 `work/runtime`；可通过 `AI_VOICE_STUDIO_DATA_DIR` 指定独立数据目录。
 
 外部引擎分别通过 `GPT_SOVITS_URL`、`APPLIO_ROOT`/`APPLIO_PYTHON`、`DEMUCS_EXECUTABLE`、`DIFFSINGER_ROOT`/`DIFFSINGER_PYTHON` 配置。主应用不捆绑这些引擎、CUDA、模型或声库。
 
