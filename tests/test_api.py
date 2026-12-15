@@ -1738,3 +1738,19 @@ def test_cover_rejects_unknown_project_before_upload(tmp_path, monkeypatch):
     assert response.status_code == 400
     assert response.json()["detail"] == "project_id must reference an existing project"
     assert not list(inbox.iterdir())
+
+
+def test_quality_invalid_samples_cleaned_on_both_routes(tmp_path, monkeypatch):
+    monkeypatch.setattr(app_module, "INBOX", tmp_path)
+    stream = io.BytesIO()
+    sf.write(stream, np.full(800, np.nan), 8000, format="WAV", subtype="FLOAT")
+    invalid = ("bad.wav", stream.getvalue(), "audio/wav")
+    client = ApiClient(app_module.app)
+    for route, files in [
+        ("analyze", {"file": invalid}),
+        ("compare", {"before": invalid, "after": invalid}),
+    ]:
+        response = client.post(f"/api/audio/{route}", files=files)
+        assert response.status_code == 400
+        assert "non-finite" in response.json()["detail"]
+        assert not list(tmp_path.iterdir())

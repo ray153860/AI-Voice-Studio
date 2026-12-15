@@ -9,6 +9,7 @@ import httpx
 import soundfile as sf
 from fastapi import BackgroundTasks, FastAPI, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse
+from starlette.concurrency import run_in_threadpool
 
 from .adapters.applio import ApplioAdapter
 from .adapters.applio_training import ApplioTrainingAdapter
@@ -243,14 +244,14 @@ async def validate_singing_ds(ds_file: UploadFile):
 async def audio_quality(file: UploadFile):
     safe = Path(file.filename or "audio.wav").name
     target = INBOX / f"analysis-{uuid.uuid4().hex}_{safe}"
-    await save_upload_limited(file, target, MAX_AUDIO_UPLOAD_BYTES, "audio")
     try:
-        result = {"file": safe, **analyze_audio(target)}
+        await save_upload_limited(file, target, MAX_AUDIO_UPLOAD_BYTES, "audio")
+        metrics = await run_in_threadpool(analyze_audio, target)
+        return {"file": safe, **metrics}
     except (RuntimeError, ValueError, OSError, sf.LibsndfileError) as error:
-        target.unlink(missing_ok=True)
         raise HTTPException(400, str(error)) from error
-    target.unlink(missing_ok=True)
-    return result
+    finally:
+        target.unlink(missing_ok=True)
 @app.post("/api/audio/compare")
 async def compare_audio_quality(before: UploadFile, after: UploadFile):
     comparison_id = uuid.uuid4().hex
@@ -259,19 +260,12 @@ async def compare_audio_quality(before: UploadFile, after: UploadFile):
     try:
         await save_upload_limited(before, before_path, MAX_AUDIO_UPLOAD_BYTES, "audio")
         await save_upload_limited(after, after_path, MAX_AUDIO_UPLOAD_BYTES, "audio")
-    except HTTPException:
-        before_path.unlink(missing_ok=True)
-        after_path.unlink(missing_ok=True)
-        raise
-    try:
-        result = compare_audio(before_path, after_path)
+        return await run_in_threadpool(compare_audio, before_path, after_path)
     except (RuntimeError, ValueError, OSError, sf.LibsndfileError) as error:
+        raise HTTPException(400, str(error)) from error
+    finally:
         before_path.unlink(missing_ok=True)
         after_path.unlink(missing_ok=True)
-        raise HTTPException(400, str(error)) from error
-    before_path.unlink(missing_ok=True)
-    after_path.unlink(missing_ok=True)
-    return result
 @app.get("/api/capabilities")
 async def capabilities():
     tts_status = "configured_unverified" if os.environ.get("GPT_SOVITS_URL") else "interface_only_dependencies_missing"
