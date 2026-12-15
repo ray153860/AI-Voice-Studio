@@ -2,6 +2,7 @@ from pathlib import Path
 
 import numpy as np
 import soundfile as sf
+from scipy.signal import resample_poly
 
 
 def inspect_audio(path: Path):
@@ -34,10 +35,17 @@ def mix_audio(
 ):
     vocals, vocals_sr = sf.read(vocals_path, dtype="float32", always_2d=True)
     accompaniment, accompaniment_sr = sf.read(accompaniment_path, dtype="float32", always_2d=True)
+    channels = max(vocals.shape[1], accompaniment.shape[1])
+    if vocals.shape[1] != accompaniment.shape[1] and channels > 2:
+        raise ValueError("Only mono and stereo channel layouts can be combined")
     if vocals_sr != accompaniment_sr:
-        raise ValueError("Vocal and accompaniment sample rates must match")
-    if vocals.shape[1] != accompaniment.shape[1]:
-        raise ValueError("Vocal and accompaniment channel counts must match")
+        if min(vocals_sr, accompaniment_sr) < 8000 or max(vocals_sr, accompaniment_sr) > 192000:
+            raise ValueError("Automatic resampling requires rates between 8000 and 192000 Hz")
+        frames = (len(vocals) * accompaniment_sr + vocals_sr - 1) // vocals_sr
+        if frames * channels > 64_000_000:
+            raise ValueError("Resampled track too large. Split it into shorter clips.")
+        vocals = resample_poly(vocals, accompaniment_sr, vocals_sr, axis=0)
+    # Keep mono tracks as (frames, 1) so NumPy broadcasts across stereo.
     length = max(len(vocals), len(accompaniment))
     vocals = np.pad(vocals, ((0, length - len(vocals)), (0, 0)))
     accompaniment = np.pad(accompaniment, ((0, length - len(accompaniment)), (0, 0)))
@@ -45,10 +53,12 @@ def mix_audio(
     source_peak = float(np.max(np.abs(mixed)))
     limiter_gain = min(0.98 / source_peak, 1.0) if source_peak else 1.0
     mixed *= limiter_gain
-    sf.write(target, mixed, vocals_sr, subtype="PCM_16")
+    sf.write(target, mixed, accompaniment_sr, subtype="PCM_16")
     return {
-        "sample_rate": vocals_sr,
-        "duration": length / vocals_sr,
+        "sample_rate": accompaniment_sr,
+        "vocals_sample_rate": vocals_sr,
+        "channels": channels,
+        "duration": length / accompaniment_sr,
         "peak_before_limiter": source_peak,
         "limiter_gain": limiter_gain,
         "peak": float(np.max(np.abs(mixed))),

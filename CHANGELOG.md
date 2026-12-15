@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Resample vocals to the backing rate and combine mono and stereo tracks without collapsing stereo.
+
 - Mix uploaded files and project assets independently on either track. Recheck project ownership on retry.
 - Preserve library files when audio validation fails. Remove only uploads created by the failed request.
 

@@ -3,7 +3,7 @@ import json
 from importlib import metadata
 from pathlib import Path
 
-RUNTIME_DISTRIBUTIONS = ["fastapi", "uvicorn", "numpy", "soundfile", "python-multipart", "httpx"]
+RUNTIME_DISTRIBUTIONS = ["fastapi", "uvicorn", "numpy", "scipy", "soundfile", "python-multipart", "httpx"]
 
 
 def dependency_metadata(distributions: list[str]) -> list[dict[str, str]]:

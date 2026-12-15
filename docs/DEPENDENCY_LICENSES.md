@@ -17,6 +17,8 @@ AI Voice Studio 自行开发的源码采用 MIT 许可证，详见仓库根目�
 | python-multipart | 0.0.34 | Apache-2.0 |
 | httpx | 0.28.1 | BSD-3-Clause |
 
+后续新增 [SciPy](https://github.com/scipy/scipy/blob/main/LICENSE.txt)（核心代码 BSD-3-Clause），用于混音重采样。版本由构建报告记录，分发时还需保留对应 wheel 内第三方数学库等组件的许可声明。
+
 该表不是完整传递依赖清单。重新分发构建产物前，必须以对应构建生成的 JSON、wheel 自带许可证文件及上游发行说明为准。
 
 ## 外部 AI 引擎
