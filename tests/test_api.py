@@ -57,6 +57,9 @@ def test_home_exposes_diffsinger_submission_controls():
     assert 'id="singingProject"' in response.text
     assert 'id="trainingProject"' in response.text
     assert 'id="mixProject"' in response.text
+    assert 'id="mixVoiceAsset"' in response.text
+    assert 'id="mixBackingAsset"' in response.text
+    assert 'onchange="loadMixAssets()"' in response.text
     assert 'id="jobsProject"' in response.text
     assert '<select id="rvcModel"' in response.text
     assert '<select id="rvcIndex"' in response.text
@@ -357,6 +360,13 @@ def test_audio_workflow_can_reuse_asset_from_same_project(tmp_path, monkeypatch)
     assert retried_job["status"] == "completed"
     assert retried_job["project_id"] == "project-a"
     assert retried_job["source_asset_id"] == "asset-1"
+
+    audio_path.write_bytes(b"damaged")
+    rejected = ApiClient(app_module.app).post(
+        "/api/workflow/audio", data={"project_id": "project-a", "asset_id": "asset-1"}
+    )
+    assert rejected.status_code == 400
+    assert audio_path.read_bytes() == b"damaged"
 
 
 def test_invalid_audio_rejected(tmp_path, monkeypatch):
@@ -984,6 +994,49 @@ def test_separation_rejects_unknown_project_before_upload(tmp_path, monkeypatch)
     assert response.status_code == 400
     assert response.json()["detail"] == "project_id must reference an existing project"
     assert not list(inbox.iterdir())
+
+
+def test_mix_project_tracks_and_retry(tmp_path, monkeypatch):
+    from voice_studio.store import Store
+
+    store = Store(tmp_path / "db.sqlite")
+    monkeypatch.setattr(app_module, "store", store)
+    for folder in ("ASSETS", "INBOX", "OUT"):
+        (tmp_path / folder).mkdir()
+        monkeypatch.setattr(app_module, folder, tmp_path / folder)
+    store.create_project("p", "Studio")
+    store.create_project("other", "Other")
+    for key, project, length in (("v", "p", 8000), ("a", "p", 4000), ("x", "other", 4000)):
+        sf.write(app_module.ASSETS / f"{key}.wav", np.full(length, 0.1), 8000)
+        store.save_audio_asset({"id": key, "project_id": project, "name": f"{key}.wav",
+                                "stored_name": f"{key}.wav"})
+    client = ApiClient(app_module.app)
+    endpoint = "/api/workflow/mix"
+    data = {"project_id": "p", "vocals_asset_id": "v", "accompaniment_asset_id": "a"}
+    response = client.post(endpoint, data=data)
+    assert response.status_code == 200
+    job = client.get(f"/api/jobs/{response.json()['id']}").json()
+    assert job["status"] == "completed"
+    samples, rate = sf.read(io.BytesIO(client.get(job["output"]).content))
+    assert len(samples) == rate
+    assert np.allclose(samples[rate // 4], 0.2, atol=0.001)
+    assert np.allclose(samples[3 * rate // 4], 0.1, atol=0.001)
+    retry = f"/api/jobs/{job['id']}/retry"
+    again = client.post(retry).json()
+    assert client.get(f"/api/jobs/{again['id']}").json()["status"] == "completed"
+    upload = {"vocals": ("v.wav", (app_module.ASSETS / "v.wav").read_bytes(), "audio/wav")}
+    assert client.post(endpoint, data=data, files=upload).status_code == 400
+    del data["vocals_asset_id"]
+    foreign = dict(data, accompaniment_asset_id="x")
+    assert client.post(endpoint, data=foreign, files=upload).status_code == 400
+    assert not list(app_module.INBOX.iterdir())
+    broken = {"vocals": ("bad.wav", b"invalid", "audio/wav")}
+    assert client.post(endpoint, data=data, files=broken).status_code == 400
+    assert not list(app_module.INBOX.iterdir())
+    assert (app_module.ASSETS / "a.wav").is_file()
+    assert client.post(endpoint, data=data, files=upload).status_code == 200
+    store.save_audio_asset({"id": "a", "project_id": "other", "name": "a.wav", "stored_name": "a.wav"})
+    assert client.post(retry).status_code == 400
 
 
 def test_mix_workflow_is_real_audio_processing(tmp_path, monkeypatch):

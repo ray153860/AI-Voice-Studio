@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Mix uploaded files and project assets independently on either track. Recheck project ownership on retry.
+- Preserve library files when audio validation fails. Remove only uploads created by the failed request.
+
 ## 0.1.0 - 2026-11-20
 
 - Initial local workflow UI, WAV validation and normalization workflow, persistent job tracking, retry/cancellation, model registry and engine adapter contracts.

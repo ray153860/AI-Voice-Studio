@@ -390,6 +390,19 @@ async def import_model(
     }
     store.save_model(model)
     return model
+def project_track(project_id: str, asset_id: str) -> tuple[Path, str]:
+    asset = store.get_audio_asset(asset_id)
+    if not project_id or not asset or asset.get("project_id") != project_id:
+        raise HTTPException(400, "audio asset must belong to the selected project")
+    name = asset.get("stored_name")
+    if not isinstance(name, str) or not name or Path(name).name != name or ":" in name:
+        raise HTTPException(404, "audio asset file is missing")
+    path = ASSETS / name
+    if path.is_symlink() or not path.is_file():
+        raise HTTPException(404, "audio asset file is missing")
+    return path, asset["name"]
+
+
 @app.post("/api/workflow/audio")
 async def workflow(
     bg: BackgroundTasks,
@@ -404,21 +417,17 @@ async def workflow(
     jid=uuid.uuid4().hex
     source_asset_id = ""
     if asset_id:
-        asset = store.get_audio_asset(asset_id)
-        if not asset or asset.get("project_id") != project_id:
-            raise HTTPException(400, "audio asset must belong to the selected project")
-        stored_name = asset.get("stored_name", "")
-        src = ASSETS / stored_name
-        if not stored_name or Path(stored_name).name != stored_name or not src.is_file():
-            raise HTTPException(404, "audio asset file is missing")
-        safe = asset["name"]
+        src, safe = project_track(project_id, asset_id)
         source_asset_id = asset_id
     else:
         safe=Path(file.filename or "audio.wav").name
         src=INBOX/f"{jid}_{safe}"
         await save_upload_limited(file, src, MAX_AUDIO_UPLOAD_BYTES, "audio")
     try: meta=inspect_audio(src)
-    except (RuntimeError, ValueError, OSError, sf.LibsndfileError) as e: src.unlink(missing_ok=True); raise HTTPException(400,str(e)) from e
+    except (RuntimeError, ValueError, OSError, sf.LibsndfileError) as e:
+        if not asset_id:
+            src.unlink(missing_ok=True)
+        raise HTTPException(400, str(e)) from e
     jobs[jid]={"id":jid,"type":"audio_processing","status":"queued","input":safe,"project_id":project_id,"source_asset_id":source_asset_id,"metadata":meta,"log":[]}
     store.save_job(jobs[jid])
     bg.add_task(run_job,jid,src)
@@ -426,8 +435,10 @@ async def workflow(
 @app.post("/api/workflow/mix")
 async def mix_workflow(
     bg: BackgroundTasks,
-    vocals: UploadFile,
-    accompaniment: UploadFile,
+    vocals: UploadFile | None = None,
+    accompaniment: UploadFile | None = None,
+    vocals_asset_id: str = Form(default=""),
+    accompaniment_asset_id: str = Form(default=""),
     vocal_gain_db: float = Form(default=0),
     accompaniment_gain_db: float = Form(default=0),
     project_id: str = Form(default=""),
@@ -435,32 +446,44 @@ async def mix_workflow(
     if project_id and not store.get_project(project_id):
         raise HTTPException(400, "project_id must reference an existing project")
     jid = uuid.uuid4().hex
-    vocals_path = INBOX / f"{jid}_vocals_{Path(vocals.filename or 'vocals.wav').name}"
-    accompaniment_path = INBOX / f"{jid}_accompaniment_{Path(accompaniment.filename or 'accompaniment.wav').name}"
+    uploads: list[Path] = []
+
+    async def track(role: str, file: UploadFile | None, asset_id: str):
+        if bool(file) == bool(asset_id):
+            raise HTTPException(400, f"{role}: provide exactly one uploaded file or audio asset")
+        if file is None:
+            return project_track(project_id, asset_id)
+        name = Path(file.filename or f"{role}.wav").name
+        path = INBOX / f"{jid}_{role}_{name}"
+        uploads.append(path)
+        await save_upload_limited(file, path, MAX_AUDIO_UPLOAD_BYTES, "audio")
+        return path, name
+
+    ready = False
     try:
-        await save_upload_limited(vocals, vocals_path, MAX_AUDIO_UPLOAD_BYTES, "audio")
-        await save_upload_limited(accompaniment, accompaniment_path, MAX_AUDIO_UPLOAD_BYTES, "audio")
-    except HTTPException:
-        vocals_path.unlink(missing_ok=True)
-        accompaniment_path.unlink(missing_ok=True)
-        raise
-    try:
+        vocals_path, vocal_name = await track("vocals", vocals, vocals_asset_id)
+        accompaniment_path, backing_name = await track("accompaniment", accompaniment, accompaniment_asset_id)
         vocals_metadata = inspect_audio(vocals_path)
         accompaniment_metadata = inspect_audio(accompaniment_path)
+        ready = True
     except (RuntimeError, ValueError, OSError, sf.LibsndfileError) as error:
-        vocals_path.unlink(missing_ok=True)
-        accompaniment_path.unlink(missing_ok=True)
         raise HTTPException(400, str(error)) from error
+    finally:
+        if not ready:
+            for upload in uploads:
+                upload.unlink(missing_ok=True)
     jobs[jid] = {
         "id": jid,
         "type": "audio_mix",
         "status": "queued",
-        "input": [vocals.filename, accompaniment.filename],
+        "input": [vocal_name, backing_name],
         "project_id": project_id,
         "metadata": {"vocals": vocals_metadata, "accompaniment": accompaniment_metadata},
         "retry": {
             "vocals_path": str(vocals_path),
             "accompaniment_path": str(accompaniment_path),
+            "vocals_asset_id": vocals_asset_id,
+            "accompaniment_asset_id": accompaniment_asset_id,
             "vocal_gain_db": vocal_gain_db,
             "accompaniment_gain_db": accompaniment_gain_db,
         },
@@ -1216,8 +1239,14 @@ async def retry_job(jid, bg: BackgroundTasks):
         return jobs[new_id]
     if job.get("type") == "audio_mix":
         retry = job.get("retry") or {}
-        vocals_path = Path(retry.get("vocals_path", ""))
-        accompaniment_path = Path(retry.get("accompaniment_path", ""))
+        def retry_track(role: str) -> Path:
+            asset_id = retry.get(f"{role}_asset_id")
+            if asset_id:
+                return project_track(job.get("project_id", ""), asset_id)[0]
+            return Path(retry.get(f"{role}_path", ""))
+
+        vocals_path = retry_track("vocals")
+        accompaniment_path = retry_track("accompaniment")
         if not vocals_path.is_file() or not accompaniment_path.is_file():
             raise HTTPException(404, "original vocal or accompaniment audio is missing")
         new_id = uuid.uuid4().hex
@@ -1402,17 +1431,7 @@ async def retry_job(jid, bg: BackgroundTasks):
     new_id=uuid.uuid4().hex
     source_asset_id = job.get("source_asset_id", "")
     if source_asset_id:
-        asset = store.get_audio_asset(source_asset_id)
-        stored_name = asset.get("stored_name", "") if asset else ""
-        retry_input = ASSETS / stored_name
-        if (
-            not asset
-            or asset.get("project_id") != job.get("project_id", "")
-            or not stored_name
-            or Path(stored_name).name != stored_name
-            or not retry_input.is_file()
-        ):
-            raise HTTPException(404, "original audio asset is missing")
+        retry_input, _ = project_track(job.get("project_id", ""), source_asset_id)
     else:
         old=INBOX/f"{jid}_{Path(job['input']).name}"
         if not old.is_file(): raise HTTPException(404,"original input file is missing")
