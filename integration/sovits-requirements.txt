@@ -34,3 +34,6 @@ einops
 soundfile
 nltk>=3.9
 accelerate==1.10.1
+matplotlib
+tensorboard
+setuptools<81

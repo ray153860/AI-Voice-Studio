@@ -63,6 +63,49 @@ def prepare(root):
     return reference, transcript
 
 
+async def browser_check(app, outputs):
+    import uvicorn
+    from playwright.async_api import async_playwright
+
+    origin = "http://127.0.0.1:8765"
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=8765, access_log=False))
+    task = asyncio.create_task(server.serve())
+    try:
+        async with asyncio.timeout(60):
+            while not server.started:
+                if task.done():
+                    raise RuntimeError("Studio failed to start")
+                await asyncio.sleep(0.1)
+            async with async_playwright() as driver:
+                browser = await driver.chromium.launch(channel="chrome")
+                page = await browser.new_page()
+                errors = []
+                page.on("pageerror", lambda exc: errors.append(str(exc)))
+                await page.goto(origin)
+                await page.locator("#ttsLanguage").select_option("zh")
+                await page.locator("#ttsPromptLanguage").select_option("en")
+                await page.locator("#ttsSpeed").fill("1.25")
+                for url in outputs:
+                    seconds = await page.locator("#ttsPlayer").evaluate(
+                        """(player, url) => new Promise((resolve, reject) => {
+                            player.onloadeddata = () => resolve(player.duration);
+                            player.onerror = () => reject(Error("Speech decoding failed"));
+                            player.preload = "auto";
+                            player.src = url;
+                            player.load();
+                        })""", url
+                    )
+                    if not 0.4 <= seconds <= 20:
+                        raise ValueError("Unexpected browser duration")
+                if errors:
+                    raise RuntimeError(str(errors))
+                await browser.close()
+                print("Chrome decoded both speech outputs")
+    finally:
+        server.should_exit = True
+        await task
+
+
 async def check(proc, reference, transcript):
     from voice_studio.app import app
 
@@ -81,6 +124,7 @@ async def check(proc, reference, transcript):
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://studio"
     ) as client:
+        outputs = []
         for lang, text in [
             ("en", "This is a test of the voice studio."),
             ("zh", "这是一次语音合成测试。"),
@@ -97,18 +141,23 @@ async def check(proc, reference, transcript):
             if job["result"]["engine"] != "gpt-sovits-api-v2":
                 raise RuntimeError("Unexpected engine")
             wav = (await client.get(job["output"])).raise_for_status().content
+            outputs.append(job["output"])
             signal, rate = sf.read(io.BytesIO(wav), always_2d=True)
             if wav == reference or rate != 32000 or not 0.4 <= len(signal) / rate <= 20:
                 raise ValueError("Unexpected synthesized audio")
             rms = float(np.sqrt(np.mean(signal ** 2)))
             if not np.isfinite(signal).all() or rms < 0.001:
                 raise ValueError("Invalid or silent output")
+            folder = Path(os.environ["AI_VOICE_STUDIO_DATA_DIR"])
+            (folder / (lang + ".wav")).write_bytes(wav)
+            (folder / (lang + ".txt")).write_text(text, encoding="utf8")
             print(json.dumps({
                 "engine": "GPT-SoVITS v2", "device": "cpu", "language": lang,
                 "rate": rate, "frames": len(signal), "channels": signal.shape[1],
                 "rms": rms, "peak": float(np.abs(signal).max()),
                 "clipped_ratio": float(np.mean(np.abs(signal) >= 0.999)),
             }), flush=True)
+        await browser_check(app, outputs)
 
 
 if __name__ == "__main__":
@@ -130,3 +179,8 @@ if __name__ == "__main__":
             except subprocess.TimeoutExpired:
                 proc.kill()
                 proc.wait()
+        subprocess.run(
+            [sys.argv[2], str(Path(__file__).with_name("check_transcript.py")), runtime],
+            check=True,
+            timeout=360,
+        )

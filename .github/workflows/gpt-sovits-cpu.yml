@@ -6,6 +6,7 @@ on:
     paths:
       - .github/workflows/gpt-sovits-cpu.yml
       - integration/gpt_sovits_cpu.py
+      - integration/check_transcript.py
       - integration/sovits-requirements.txt
       - src/voice_studio/adapters/gpt_sovits.py
 permissions:
@@ -27,7 +28,7 @@ jobs:
         with:
           python-version: '3.11'
       - name: Install Studio
-        run: python -m pip install .
+        run: python -m pip install . playwright
       - uses: actions/checkout@v4
         with:
           repository: RVC-Boss/GPT-SoVITS
