@@ -1,0 +1,37 @@
+name: Demucs CPU integration
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/demucs-cpu-check]
+    paths:
+      - .github/workflows/demucs-cpu.yml
+      - integration/demucs_cpu.py
+      - src/voice_studio/adapters/demucs.py
+permissions:
+  contents: read
+jobs:
+  inference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install studio and isolated CPU engine
+        run: |
+          python -m pip install .
+          python -m venv "$RUNNER_TEMP/engine"
+          engine="$RUNNER_TEMP/engine/bin/python"
+          "$engine" -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.8.0 torchaudio==2.8.0
+          "$engine" -m pip install demucs==4.0.1 soundfile 'numpy<2'
+          "$engine" -m pip check
+      - name: Run the API with real weights and verify both WAVs
+        run: |
+          export DEMUCS_EXECUTABLE="$RUNNER_TEMP/engine/bin/demucs"
+          export TORCH_HOME="$RUNNER_TEMP/model-cache"
+          export OMP_NUM_THREADS=2
+          export MKL_NUM_THREADS=2
+          python integration/demucs_cpu.py
