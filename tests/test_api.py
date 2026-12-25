@@ -59,7 +59,10 @@ def test_home_exposes_diffsinger_submission_controls():
     assert 'id="mixProject"' in response.text
     assert 'id="mixVoiceAsset"' in response.text
     assert 'id="mixBackingAsset"' in response.text
-    assert 'onchange="loadMixAssets()"' in response.text
+    assert 'onchange="loadMixAssets();loadStemJobs()"' in response.text
+    assert 'id="stemJob"' in response.text
+    assert 'id="stemVoice"' in response.text
+    assert 'id="stemBacking"' in response.text
     assert 'id="jobsProject"' in response.text
     assert '<select id="rvcModel"' in response.text
     assert '<select id="rvcIndex"' in response.text

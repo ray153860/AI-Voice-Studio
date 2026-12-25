@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Verify real HTDemucs with licensed speech on CPU. Decode and validate both stems before publishing and clean intermediate files.
+- Preview and remix completed separation jobs directly, including retries after a restart.
+
 - Locate new interior silence against the source vocal, report duration changes and preview aligned A/B clips.
 
 - Resample vocals to the backing rate and combine mono and stereo tracks without collapsing stereo.

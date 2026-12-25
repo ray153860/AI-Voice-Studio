@@ -29,3 +29,5 @@ GPT-SoVITS、Applio、Demucs、DiffSinger、OpenUtau、NNSVS 等不会作为本�
 
 源码许可证不覆盖模型权重、vocoder、声库、训练数据、参考录音、歌曲或伴奏。项目默认不分发这些内容。模型和数据登记必须记录来源与授权；`registered_unverified`、`trained_unverified` 只描述登记/流程状态，不代表拥有再分发权。
 
+
+独立集成测试使用的 Demucs 权重来源与 FSDD 录音许可见 [CPU 验证记录](DEMUCS_CPU.md)。两者均不放入项目发布包。
