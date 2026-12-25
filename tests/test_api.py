@@ -901,6 +901,26 @@ def test_separation_workflow_with_simulated_adapter(tmp_path, monkeypatch):
     assert retried_job["log"][0] == f"retried from {job['id']}"
     assert retried_job["result"]["engine"] == "simulated-demucs"
 
+    app_module.jobs.clear()  # Reuse a persisted result after a restart.
+    inputs = {"separation_job_id": job["id"], "project_id": "separation-project"}
+    endpoint = "/api/workflow/mix"
+    store.create_project("another", "Unrelated")
+    assert client.post(endpoint, data=dict(inputs, project_id="another")).status_code == 404
+    assert client.post(endpoint, data=dict(inputs, vocals_asset_id="duplicate")).status_code == 400
+    previous = set(inbox.iterdir())
+    mixed = client.post(endpoint, data=inputs)
+    assert mixed.status_code == 200
+    finished = client.get(f"/api/jobs/{mixed.json()['id']}").json()
+    assert finished["status"] == "completed"
+    assert finished["result"]["duration"] == 0.1
+    assert set(inbox.iterdir()) == previous
+    assert client.post(endpoint, data=dict(inputs, separation_job_id=finished["id"])).status_code == 400
+    retry_mix = f"/api/jobs/{finished['id']}/retry"
+    assert client.post(retry_mix).status_code == 200
+    (outputs / "accompaniment.wav").unlink()
+    assert client.post(retry_mix).status_code == 404
+    assert (outputs / "vocals.wav").is_file()
+
 
 def test_separation_can_reuse_audio_asset_from_same_project(tmp_path, monkeypatch):
     from voice_studio.store import Store

@@ -67,18 +67,17 @@ async def exercise():
         if job["result"]["engine"] != "demucs-cli":
             raise RuntimeError("Unexpected engine")
         stems = {}
-        files = {}
         for key in ("vocals", "accompaniment"):
             data = (await client.get(job["artifacts"][key])).raise_for_status().content
             stems[key] = decode(data)
-            files[key] = (key + ".wav", data, "audio/wav")
-        mixed = (await client.post("/api/workflow/mix", files=files)).raise_for_status().json()
+        mixed = (await client.post("/api/workflow/mix", data={"separation_job_id": job_id})).raise_for_status().json()
         mix_job = (await client.get("/api/jobs/" + mixed["id"])).raise_for_status().json()
         if mix_job["status"] != "completed":
             raise RuntimeError("Studio remix failed")
         rendered = decode((await client.get(mix_job["output"])).raise_for_status().content)
         if list(Path(os.environ["AI_VOICE_STUDIO_DATA_DIR"]).glob("outputs/demucs-*")):
             raise RuntimeError("Temporary stems left behind")
+    await check_browser(app, job_id)
     vocals, backing = stems.values()
     if vocals.shape != backing.shape or abs(len(vocals) - info.duration * 44100) > 2:
         raise ValueError("Stem length mismatch")
@@ -102,6 +101,53 @@ async def exercise():
         "correlation": correlation,
         "peaks": {name: float(np.max(np.abs(x))) for name, x in stems.items()},
     }, allow_nan=False))
+
+
+async def check_browser(app, job_id):
+    import uvicorn
+    from playwright.async_api import async_playwright, expect
+
+    origin = "http://127.0.0.1:8765"
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=8765, access_log=False))
+    task = asyncio.create_task(server.serve())
+    try:
+        async with asyncio.timeout(60):
+            while not server.started:
+                if task.done():
+                    raise RuntimeError("API failed to start")
+                await asyncio.sleep(0.1)
+            async with async_playwright() as driver:
+                browser = await driver.chromium.launch(channel="chrome")
+                page = await browser.new_page()
+                errors = []
+                page.on("pageerror", lambda err: errors.append(str(err)))
+                await page.goto(origin)
+                await page.locator("#stemJob").select_option(value=job_id)
+                await expect(page.locator("#stemPreview")).to_be_visible()
+                await expect(page.locator("#individualTracks")).to_be_hidden()
+                for selector in ("#stemVoice", "#stemBacking"):
+                    seconds = await page.locator(selector).evaluate(
+                        """el => new Promise((resolve, reject) => {
+                            el.onloadedmetadata = () => resolve(el.duration);
+                            el.onerror = () => reject(Error("Cannot decode stem"));
+                            el.load();
+                        })"""
+                    )
+                    if seconds <= 0:
+                        raise ValueError("Empty browser preview")
+                async with page.expect_response(origin + "/api/workflow/mix") as submitted:
+                    await page.get_by_role("button", name="对齐并混合").click()
+                response = await submitted.value
+                if not response.ok:
+                    raise RuntimeError(f"Browser mix request failed: {response.status}")
+                await expect(page.locator("#mixPlayer")).to_be_visible()
+                if errors:
+                    raise RuntimeError(str(errors))
+                await browser.close()
+                print("Chrome verified both stem previews and the remix workflow")
+    finally:
+        server.should_exit = True
+        await task
 
 
 if __name__ == "__main__":

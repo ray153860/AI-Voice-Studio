@@ -12,7 +12,12 @@ PAGE = """<!doctype html>
 <section><h2>RVC 音色转换</h2><select id="rvcProject" onchange="loadRvcAssetOptions()"><option value="">不关联项目</option></select><select id="rvcAsset"><option value="">或选择项目素材</option></select><input id="rvcInput" type="file" accept="audio/*"><select id="rvcModel"><option value="">请选择 RVC 模型</option></select><select id="rvcIndex"><option value="">不使用索引</option></select><input id="rvcPitch" type="number" value="0" placeholder="移调半音"><button onclick="runRvc()">提交 Applio RVC 任务</button><pre id="rvcResult">上传新文件或复用同项目素材；真实推理仍需要外部 Applio 环境</pre><audio id="rvcPlayer" controls hidden></audio></section>
 <section><h2>AI 翻唱预设</h2><select id="coverProject" onchange="loadCoverAssetOptions()"><option value="">不关联项目</option></select><select id="coverAsset"><option value="">或选择项目素材</option></select><input id="coverSong" type="file" accept="audio/*"><select id="coverModel"><option value="">请选择 RVC 模型</option></select><select id="coverIndex"><option value="">不使用索引</option></select><input id="coverPitch" type="number" value="0" placeholder="移调半音"><input id="coverChunk" type="number" value="0" min="0" step="1" placeholder="分块秒数；0 表示关闭"><input id="coverOverlap" type="number" value="1" min="0.01" step="0.1" placeholder="重叠秒数"><button onclick="runCover()">运行翻唱预设工作流</button><pre id="coverResult">上传新歌曲或复用同项目素材 → 分离 → RVC → 客观质量比较 → 混合</pre><audio id="coverPlayer" controls hidden></audio></section>
 <section><h2>人声/伴奏分离</h2><select id="separationProject" onchange="loadSeparationAssetOptions()"><option value="">不关联项目</option></select><select id="separationAsset"><option value="">或选择项目素材</option></select><input id="separationInput" type="file" accept="audio/*"><select id="separationModel"><option value="htdemucs">htdemucs</option><option value="htdemucs_ft">htdemucs_ft</option></select><button onclick="runSeparation()">提交 Demucs 任务</button><pre id="separationResult">上传新歌曲或复用同项目素材；真实分离仍需要外部 Demucs 环境</pre></section>
-<section><h2>人声与伴奏混合</h2><select id="mixProject" onchange="loadMixAssets()"><option value="">不关联项目</option></select><label>人声<select id="mixVoiceAsset"><option value="">上传人声或选择项目素材</option></select><input id="mixVocals" type="file" accept="audio/*"></label><label>伴奏<select id="mixBackingAsset"><option value="">上传伴奏或选择项目素材</option></select><input id="mixAccompaniment" type="file" accept="audio/*"></label><input id="mixVocalGain" type="number" value="0" step="0.5" placeholder="人声增益 dB"><input id="mixAccompanimentGain" type="number" value="0" step="0.5" placeholder="伴奏增益 dB"><button onclick="runMix()">对齐并混合</button><pre id="mixResult">等待任务</pre><audio id="mixPlayer" controls hidden></audio></section>
+<section><h2>人声与伴奏混合</h2><select id="mixProject" onchange="loadMixAssets();loadStemJobs()"><option value="">不关联项目</option></select><label>输入来源<select id="stemJob" onchange="selectStems()"><option value="">分别选择两轨</option></select></label>
+<div id="stemPreview" hidden>
+  <label>人声试听<audio id="stemVoice" preload="none" controls></audio></label>
+  <label>伴奏试听<audio id="stemBacking" preload="none" controls></audio></label>
+</div>
+<div id="individualTracks"><label>人声<select id="mixVoiceAsset"><option value="">上传人声或选择项目素材</option></select><input id="mixVocals" type="file" accept="audio/*"></label><label>伴奏<select id="mixBackingAsset"><option value="">上传伴奏或选择项目素材</option></select><input id="mixAccompaniment" type="file" accept="audio/*"></label></div><input id="mixVocalGain" type="number" value="0" step="0.5" placeholder="人声增益 dB"><input id="mixAccompanimentGain" type="number" value="0" step="0.5" placeholder="伴奏增益 dB"><button onclick="runMix()">对齐并混合</button><pre id="mixResult">等待任务</pre><audio id="mixPlayer" controls hidden></audio></section>
 <section><h2>原创演唱</h2><select id="singingProject"><option value="">不关联项目</option></select><input id="midiFile" type="file" accept=".mid,.midi"><button onclick="inspectMidi()">解析 MIDI</button><textarea id="singingLyrics" placeholder="歌词；中文按单字、拉音用 -，英文按空格分词" style="width:100%;min-height:70px"></textarea><button onclick="alignSinging()">对齐歌词与 MIDI</button><button onclick="createDsDraft()">生成 DS 草稿</button><pre id="midiResult">可验证 BPM、音符、时长、休止和歌词音节对齐；DS 草稿仍需按目标模型字典完成音素化</pre><input id="singingDs" type="file" accept=".ds"><button onclick="validateSingingDs()">校验 DS 文件</button><input id="singingExperiment" placeholder="DiffSinger 实验/模型名称"><input id="singingSpeaker" placeholder="说话人名称（可选）"><input id="singingKey" type="number" value="0" placeholder="移调半音"><button onclick="runSinging()">提交 DiffSinger 任务</button><pre id="singingResult">DS 校验不等于目标模型兼容或真实推理成功；提交任务仍需要外部 DiffSinger 环境和合法唱声模型</pre><audio id="singingPlayer" controls hidden></audio></section>
 <section><h2>音频质量筛查</h2><input id="qualityFile" type="file" accept="audio/*"><button onclick="analyzeQuality()">分析客观指标</button><pre id="qualityResult">检查峰值、削波、静音占比、内部静音段和采样突变；不能替代试听</pre></section>
 <section><h2>处理前后比较</h2><input id="compareBefore" type="file" accept="audio/*"><input id="compareAfter" type="file" accept="audio/*"><button onclick="compareQuality()">比较客观指标</button><div id="gapReview"></div><audio id="gapPlayer" controls hidden></audio><pre id="compareResult">差值只描述信号变化，不自动判断听感优劣</pre></section>
@@ -25,7 +30,7 @@ const show=(id,value)=>document.getElementById(id).textContent=typeof value==='s
 async function json(url,options){const r=await fetch(url,options);const data=await r.json();if(!r.ok)throw new Error(data.detail||r.statusText);return data}
 function fillProjects(select,projects){const selected=select.value;select.replaceChildren(new Option('不关联项目',''),...projects.map(project=>new Option(project.name,project.id)));select.value=projects.some(project=>project.id===selected)?selected:''}
 function fillResources(select,items,emptyLabel){const selected=select.value;select.replaceChildren(new Option(emptyLabel,''),...items.map(item=>new Option(item.name,item.id)));select.value=items.some(item=>item.id===selected)?selected:''}
-async function refresh(){try{const jobProject=jobsProject.value;const jobsUrl=jobProject?`/api/jobs?project_id=${encodeURIComponent(jobProject)}`:'/api/jobs';const [p,m,d,j,c]=await Promise.all([json('/api/projects'),json('/api/models'),json('/api/datasets'),json(jobsUrl),json('/api/capabilities')]);show('projects',p);show('models',m);show('datasets',d);show('jobs',j);fillProjects(outputProject,p);outputProject.firstElementChild.textContent='请选择项目';fillProjects(assetProject,p);assetProject.firstElementChild.textContent='请选择项目';fillProjects(audioProject,p);fillProjects(ttsProject,p);fillProjects(rvcProject,p);fillProjects(coverProject,p);fillProjects(separationProject,p);fillProjects(singingProject,p);fillProjects(trainingProject,p);fillProjects(mixProject,p);fillProjects(jobsProject,p);jobsProject.firstElementChild.textContent='全部项目';const rvcModels=m.filter(model=>model.type==='rvc'&&model.name.toLowerCase().endsWith('.pth'));const rvcIndexes=m.filter(model=>model.type==='rvc'&&model.name.toLowerCase().endsWith('.index'));fillResources(rvcModel,rvcModels,'请选择 RVC 模型');fillResources(coverModel,rvcModels,'请选择 RVC 模型');fillResources(rvcIndex,rvcIndexes,'不使用索引');fillResources(coverIndex,rvcIndexes,'不使用索引');fillResources(trainingDataset,d,'请选择训练数据集');const box=document.getElementById('capabilities');box.replaceChildren(...Object.entries(c).map(([k,v])=>{const e=document.createElement('div');e.className='badge';e.textContent=`${k}: ${v}`;return e}))}catch(e){show('jobs',e.message)}}
+async function refresh(){try{const jobProject=jobsProject.value;const jobsUrl=jobProject?`/api/jobs?project_id=${encodeURIComponent(jobProject)}`:'/api/jobs';const [p,m,d,j,c]=await Promise.all([json('/api/projects'),json('/api/models'),json('/api/datasets'),json(jobsUrl),json('/api/capabilities')]);show('projects',p);show('models',m);show('datasets',d);show('jobs',j);fillProjects(outputProject,p);outputProject.firstElementChild.textContent='请选择项目';fillProjects(assetProject,p);assetProject.firstElementChild.textContent='请选择项目';fillProjects(audioProject,p);fillProjects(ttsProject,p);fillProjects(rvcProject,p);fillProjects(coverProject,p);fillProjects(separationProject,p);fillProjects(singingProject,p);fillProjects(trainingProject,p);fillProjects(mixProject,p);loadStemJobs();fillProjects(jobsProject,p);jobsProject.firstElementChild.textContent='全部项目';const rvcModels=m.filter(model=>model.type==='rvc'&&model.name.toLowerCase().endsWith('.pth'));const rvcIndexes=m.filter(model=>model.type==='rvc'&&model.name.toLowerCase().endsWith('.index'));fillResources(rvcModel,rvcModels,'请选择 RVC 模型');fillResources(coverModel,rvcModels,'请选择 RVC 模型');fillResources(rvcIndex,rvcIndexes,'不使用索引');fillResources(coverIndex,rvcIndexes,'不使用索引');fillResources(trainingDataset,d,'请选择训练数据集');const box=document.getElementById('capabilities');box.replaceChildren(...Object.entries(c).map(([k,v])=>{const e=document.createElement('div');e.className='badge';e.textContent=`${k}: ${v}`;return e}))}catch(e){show('jobs',e.message)}}
 async function createProject(){try{await json('/api/projects',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:projectName.value})});projectName.value='';refresh()}catch(e){show('projects',e.message)}}
 async function loadProjectOutputs(){if(!outputProject.value)return show('projectOutputs','请选择项目');try{const outputs=await json('/api/projects/'+encodeURIComponent(outputProject.value)+'/outputs');const box=document.getElementById('projectOutputs');if(!outputs.length)return show('projectOutputs','该项目暂时没有可下载输出');box.replaceChildren(...outputs.map(item=>{const row=document.createElement('div');const link=document.createElement('a');link.href=item.url;link.download='';link.textContent=`${item.job_type} · ${item.label}`;const play=document.createElement('button');play.textContent='试听';play.onclick=()=>{projectOutputPlayer.src=item.url;projectOutputPlayer.hidden=false;projectOutputPlayer.play()};row.append(link,' ',play);return row}))}catch(e){show('projectOutputs',e.message)}}
 async function importAudioAsset(){if(!assetProject.value)return show('audioAssets','请选择项目');if(!assetFile.files[0])return show('audioAssets','请选择音频文件');const d=new FormData();d.append('project_id',assetProject.value);d.append('rights_note',assetRights.value);d.append('file',assetFile.files[0]);try{await json('/api/audio-assets',{method:'POST',body:d});assetFile.value='';loadAudioAssets()}catch(e){show('audioAssets',e.message)}}
@@ -56,9 +61,50 @@ async function loadMixAssets(){
     if(project===mixProject.value)populate(items);
   }catch(e){if(project===mixProject.value)show('mixResult',e.message)}
 }
+let stemVersion=0;
+function selectStems(){
+  const option=stemJob.selectedOptions[0];
+  const linked=Boolean(stemJob.value);
+  individualTracks.hidden=linked;
+  stemPreview.hidden=!linked;
+  for(const [player,key] of [[stemVoice,'vocals'],[stemBacking,'accompaniment']]){
+    player.pause();
+    player.removeAttribute('src');
+    if(linked)player.src=option.dataset[key];
+    player.load();
+  }
+}
+async function loadStemJobs(){
+  const project=mixProject.value;
+  const version=++stemVersion;
+  if(stemJob.dataset.project!==project){
+    stemJob.replaceChildren(new Option('分别选择两轨',''));
+    stemJob.dataset.project=project;
+    selectStems();
+  }
+  try{
+    const recent=await json('/api/jobs?project_id='+encodeURIComponent(project));
+    if(version!==stemVersion||project!==mixProject.value)return;
+    const choices=[new Option('分别选择两轨','')];
+    for(const job of recent){
+      if(job.type!=='vocal_separation'||job.status!=='completed'||(job.project_id||'')!==project)continue;
+      const a=job.artifacts;
+      if(!a?.vocals?.startsWith('/api/outputs/')||!a.accompaniment?.startsWith('/api/outputs/'))continue;
+      const option=new Option('复用分轨 · '+job.input+' · '+job.id.slice(0,8),job.id);
+      option.dataset.vocals=a.vocals;
+      option.dataset.accompaniment=a.accompaniment;
+      choices.push(option);
+    }
+    const selected=stemJob.value;
+    stemJob.replaceChildren(...choices);
+    if(choices.some(o=>o.value===selected))stemJob.value=selected;
+    if(selected&&!stemJob.value)selectStems();
+  }catch(e){if(version===stemVersion)show('mixResult',e.message)}
+}
 async function runMix(){
   const d=new FormData();
-  for(const [role,file,asset,label] of [
+  if(stemJob.value)d.append('separation_job_id',stemJob.value);
+  else for(const [role,file,asset,label] of [
     ['vocals',mixVocals.files[0],mixVoiceAsset.value,'人声'],
     ['accompaniment',mixAccompaniment.files[0],mixBackingAsset.value,'伴奏']
   ]){

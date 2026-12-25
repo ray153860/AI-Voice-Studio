@@ -426,11 +426,32 @@ async def workflow(
     store.save_job(jobs[jid])
     bg.add_task(run_job,jid,src)
     return jobs[jid]
+def separated_track(jid: str, project_id: str, role: str) -> Path:
+    job = jobs.get(jid) or store.get_job(jid)
+    if not job or job.get("project_id", "") != project_id:
+        raise HTTPException(404, "Separation job unavailable for this project")
+    if job.get("type") != "vocal_separation" or job.get("status") != "completed":
+        raise HTTPException(400, "Select a completed separation job")
+    url = (job.get("artifacts") or {}).get(role, "")
+    name = Path(url).name
+    path = OUT / name
+    if (
+        not name.endswith(".wav")
+        or ":" in name
+        or url != f"/api/outputs/{name}"
+        or path.is_symlink()
+        or not path.is_file()
+    ):
+        raise HTTPException(404, "Separation output unavailable")
+    return path
+
+
 @app.post("/api/workflow/mix")
 async def mix_workflow(
     bg: BackgroundTasks,
     vocals: UploadFile | None = None,
     accompaniment: UploadFile | None = None,
+    separation_job_id: str = Form(default=""),
     vocals_asset_id: str = Form(default=""),
     accompaniment_asset_id: str = Form(default=""),
     vocal_gain_db: float = Form(default=0),
@@ -443,6 +464,11 @@ async def mix_workflow(
     uploads: list[Path] = []
 
     async def track(role: str, file: UploadFile | None, asset_id: str):
+        if separation_job_id:
+            if file or asset_id:
+                raise HTTPException(400, "Choose either a separation job or individual inputs")
+            stem = separated_track(separation_job_id, project_id, role)
+            return stem, stem.name
         if bool(file) == bool(asset_id):
             raise HTTPException(400, f"{role}: provide exactly one uploaded file or audio asset")
         if file is None:
@@ -474,6 +500,7 @@ async def mix_workflow(
         "project_id": project_id,
         "metadata": {"vocals": vocals_metadata, "accompaniment": accompaniment_metadata},
         "retry": {
+            "separation_job_id": separation_job_id,
             "vocals_path": str(vocals_path),
             "accompaniment_path": str(accompaniment_path),
             "vocals_asset_id": vocals_asset_id,
@@ -1234,6 +1261,8 @@ async def retry_job(jid, bg: BackgroundTasks):
     if job.get("type") == "audio_mix":
         retry = job.get("retry") or {}
         def retry_track(role: str) -> Path:
+            if retry.get("separation_job_id"):
+                return separated_track(retry["separation_job_id"], job.get("project_id", ""), role)
             asset_id = retry.get(f"{role}_asset_id")
             if asset_id:
                 return project_track(job.get("project_id", ""), asset_id)[0]

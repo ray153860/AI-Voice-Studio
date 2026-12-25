@@ -7,6 +7,8 @@ on:
       - .github/workflows/demucs-cpu.yml
       - integration/demucs_cpu.py
       - src/voice_studio/adapters/demucs.py
+      - src/voice_studio/ui.py
+      - src/voice_studio/app.py
 permissions:
   contents: read
 jobs:
@@ -22,7 +24,7 @@ jobs:
           python-version: '3.11'
       - name: Install studio and isolated CPU engine
         run: |
-          python -m pip install .
+          python -m pip install . playwright
           python -m venv "$RUNNER_TEMP/engine"
           engine="$RUNNER_TEMP/engine/bin/python"
           "$engine" -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.8.0 torchaudio==2.8.0
