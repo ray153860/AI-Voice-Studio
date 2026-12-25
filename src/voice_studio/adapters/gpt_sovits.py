@@ -53,9 +53,11 @@ class GptSovitsAdapter:
             try:
                 body = response.json()
                 detail = body.get("message", response.text) if isinstance(body, dict) else response.text
+                if isinstance(body, dict) and body.get("Exception"):
+                    detail = f"{detail} — {body['Exception']}"
             except ValueError:
                 detail = response.text
-            raise RuntimeError(f"GPT-SoVITS request failed ({response.status_code}): {detail}")
+            raise RuntimeError(f"GPT-SoVITS request failed ({response.status_code}): {str(detail)[:1200]}")
         self.output_dir.mkdir(parents=True, exist_ok=True)
         output = self.output_dir / f"gpt-sovits-{uuid.uuid4().hex}.wav"
         try:
