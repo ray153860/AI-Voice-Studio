@@ -10,7 +10,7 @@ PAGE = """<!doctype html>
 <section><h2>音频处理</h2><select id="audioProject" onchange="loadAudioAssetOptions()"><option value="">不关联项目</option></select><select id="audioAsset"><option value="">或选择项目素材</option></select><input id="audioFile" type="file" accept="audio/*"><button onclick="runAudio()">校验并标准化 WAV</button><pre id="audioResult">上传新文件，或选择同一项目中已登记的音频素材</pre><audio id="player" controls hidden></audio></section>
 <section><h2>AI 念话</h2><select id="ttsProject" onchange="loadTtsAssetOptions()"><option value="">不关联项目</option></select><label>生成语言<select id="ttsLanguage"><option value="zh">中文</option><option value="en">英语</option></select></label>
 <label>语速倍率<input id="ttsSpeed" type="number" min="0.5" max="2" step="0.05" value="1"></label>
-<textarea id="ttsText" placeholder="输入生成文本" style="width:100%;min-height:80px"></textarea><label>参考录音语言<select id="ttsPromptLanguage"><option value="zh">中文</option><option value="en">英语</option></select></label><select id="ttsAsset"><option value="">或选择项目参考音频</option></select><input id="ttsReference" type="file" accept="audio/*"><input id="ttsPrompt" placeholder="参考音频对应文本（可选）"><button onclick="runTts()">提交 GPT-SoVITS 任务</button><pre id="ttsResult">请选择 3 至 10 秒的授权录音，参考语言需与录音一致。需配置 GPT-SoVITS v2。</pre><audio id="ttsPlayer" controls hidden></audio></section>
+<textarea id="ttsText" placeholder="输入生成文本" style="width:100%;min-height:80px"></textarea><label>参考录音语言<select id="ttsPromptLanguage"><option value="zh">中文</option><option value="en">英语</option></select></label><select id="ttsAsset"><option value="">或选择项目参考音频</option></select><input id="ttsReference" type="file" accept="audio/*"><input id="ttsPrompt" placeholder="参考音频对应文本（可选）"><button id="ttsSubmit" onclick="runTts()">提交 GPT-SoVITS 任务</button><pre id="ttsResult">请选择 3 至 10 秒的授权录音，参考语言需与录音一致。需配置 GPT-SoVITS v2。</pre><audio id="ttsPlayer" controls hidden></audio><a id="ttsDownload" download hidden>下载 WAV</a></section>
 <section><h2>RVC 音色转换</h2><select id="rvcProject" onchange="loadRvcAssetOptions()"><option value="">不关联项目</option></select><select id="rvcAsset"><option value="">或选择项目素材</option></select><input id="rvcInput" type="file" accept="audio/*"><select id="rvcModel"><option value="">请选择 RVC 模型</option></select><select id="rvcIndex"><option value="">不使用索引</option></select><input id="rvcPitch" type="number" value="0" placeholder="移调半音"><button onclick="runRvc()">提交 Applio RVC 任务</button><pre id="rvcResult">上传新文件或复用同项目素材；真实推理仍需要外部 Applio 环境</pre><audio id="rvcPlayer" controls hidden></audio></section>
 <section><h2>AI 翻唱预设</h2><select id="coverProject" onchange="loadCoverAssetOptions()"><option value="">不关联项目</option></select><select id="coverAsset"><option value="">或选择项目素材</option></select><input id="coverSong" type="file" accept="audio/*"><select id="coverModel"><option value="">请选择 RVC 模型</option></select><select id="coverIndex"><option value="">不使用索引</option></select><input id="coverPitch" type="number" value="0" placeholder="移调半音"><input id="coverChunk" type="number" value="0" min="0" step="1" placeholder="分块秒数；0 表示关闭"><input id="coverOverlap" type="number" value="1" min="0.01" step="0.1" placeholder="重叠秒数"><button onclick="runCover()">运行翻唱预设工作流</button><pre id="coverResult">上传新歌曲或复用同项目素材 → 分离 → RVC → 客观质量比较 → 混合</pre><audio id="coverPlayer" controls hidden></audio></section>
 <section><h2>人声/伴奏分离</h2><select id="separationProject" onchange="loadSeparationAssetOptions()"><option value="">不关联项目</option></select><select id="separationAsset"><option value="">或选择项目素材</option></select><input id="separationInput" type="file" accept="audio/*"><select id="separationModel"><option value="htdemucs">htdemucs</option><option value="htdemucs_ft">htdemucs_ft</option></select><button onclick="runSeparation()">提交 Demucs 任务</button><pre id="separationResult">上传新歌曲或复用同项目素材；真实分离仍需要外部 Demucs 环境</pre></section>
@@ -41,8 +41,52 @@ async function loadAudioAssetOptions(){if(!audioProject.value)return fillResourc
 async function runAudio(){const uploaded=audioFile.files[0];if(Boolean(uploaded)===Boolean(audioAsset.value))return show('audioResult','请上传一个新文件，或选择一个项目素材（二选一）');const d=new FormData();if(uploaded)d.append('file',uploaded);if(audioAsset.value)d.append('asset_id',audioAsset.value);d.append('project_id',audioProject.value);try{const job=await json('/api/workflow/audio',{method:'POST',body:d});show('audioResult',job);poll(job.id)}catch(e){show('audioResult',e.message)}}
 async function poll(id){const timer=setInterval(async()=>{try{const job=await json('/api/jobs/'+id);show('audioResult',job);if(['completed','failed','cancelled'].includes(job.status)){clearInterval(timer);if(job.output){player.src=job.output;player.hidden=false}refresh()}}catch(e){clearInterval(timer);show('audioResult',e.message)}},400)}
 async function loadTtsAssetOptions(){if(!ttsProject.value)return fillResources(ttsAsset,[],'或选择项目参考音频');try{fillResources(ttsAsset,await json('/api/audio-assets?project_id='+encodeURIComponent(ttsProject.value)),'或选择项目参考音频')}catch(e){show('ttsResult',e.message)}}
-async function runTts(){const uploaded=ttsReference.files[0];if(Boolean(uploaded)===Boolean(ttsAsset.value))return show('ttsResult','请上传一个参考音频，或选择一个项目素材（二选一）');const d=new FormData();d.append('text',ttsText.value);d.append('text_lang',ttsLanguage.value);d.append('prompt_lang',ttsPromptLanguage.value);if(!ttsSpeed.value||!ttsSpeed.reportValidity())return show('ttsResult','语速范围为 0.5 至 2 倍');d.append('speed_factor',ttsSpeed.value);d.append('prompt_text',ttsPrompt.value);d.append('project_id',ttsProject.value);if(uploaded)d.append('reference_audio',uploaded);if(ttsAsset.value)d.append('asset_id',ttsAsset.value);try{const job=await json('/api/workflow/tts',{method:'POST',body:d});show('ttsResult',job);pollTts(job.id)}catch(e){show('ttsResult',e.message)}}
-async function pollTts(id){const timer=setInterval(async()=>{try{const job=await json('/api/jobs/'+id);show('ttsResult',job);if(['completed','failed','cancelled'].includes(job.status)){clearInterval(timer);if(job.output){ttsPlayer.src=job.output;ttsPlayer.hidden=false}refresh()}}catch(e){clearInterval(timer);show('ttsResult',e.message)}},400)}
+async function runTts(){
+  const uploaded=ttsReference.files[0];
+  if(!ttsText.value.trim())return show('ttsResult','请输入生成文本');
+  if(Boolean(uploaded)===Boolean(ttsAsset.value))return show('ttsResult','请上传一个参考音频，或选择一个项目素材（二选一）');
+  if(!ttsSpeed.value||!ttsSpeed.reportValidity())return show('ttsResult','语速范围为 0.5 至 2 倍');
+  const d=new FormData();
+  d.append('text',ttsText.value);
+  d.append('text_lang',ttsLanguage.value);
+  d.append('prompt_lang',ttsPromptLanguage.value);
+  d.append('speed_factor',ttsSpeed.value);
+  d.append('prompt_text',ttsPrompt.value);
+  d.append('project_id',ttsProject.value);
+  if(uploaded)d.append('reference_audio',uploaded);
+  else d.append('asset_id',ttsAsset.value);
+  ttsPlayer.pause();
+  ttsPlayer.removeAttribute('src');
+  ttsPlayer.load();
+  ttsPlayer.hidden=true;
+  ttsDownload.hidden=true;
+  ttsDownload.removeAttribute('href');
+  ttsSubmit.disabled=true;
+  show('ttsResult','正在提交…');
+  try{
+    const job=await json('/api/workflow/tts',{method:'POST',body:d});
+    await pollTts(job.id);
+  }catch(e){show('ttsResult',e.message)}
+  finally{ttsSubmit.disabled=false}
+}
+async function pollTts(id){
+  while(true){
+    const job=await json('/api/jobs/'+encodeURIComponent(id));
+    if(['completed','failed','cancelled'].includes(job.status)){
+      if(job.status==='completed'&&job.output){
+        ttsPlayer.src=job.output;
+        ttsPlayer.hidden=false;
+        ttsDownload.href=job.output;
+        ttsDownload.hidden=false;
+        show('ttsResult','合成完成 · '+job.result.sample_rate+' Hz · '+Number(job.result.duration).toFixed(2)+' 秒 · '+id);
+      }else show('ttsResult',(job.error||'任务已取消')+' · '+id);
+      refresh();
+      return;
+    }
+    show('ttsResult',(job.status==='queued'?'排队中':'正在合成')+' · '+id);
+    await new Promise(resolve=>setTimeout(resolve,600));
+  }
+}
 async function loadRvcAssetOptions(){if(!rvcProject.value)return fillResources(rvcAsset,[],'或选择项目素材');try{fillResources(rvcAsset,await json('/api/audio-assets?project_id='+encodeURIComponent(rvcProject.value)),'或选择项目素材')}catch(e){show('rvcResult',e.message)}}
 async function runRvc(){const uploaded=rvcInput.files[0];if(Boolean(uploaded)===Boolean(rvcAsset.value))return show('rvcResult','请上传一个新文件，或选择一个项目素材（二选一）');const d=new FormData();if(uploaded)d.append('input_audio',uploaded);if(rvcAsset.value)d.append('asset_id',rvcAsset.value);d.append('model_id',rvcModel.value);d.append('index_model_id',rvcIndex.value);d.append('pitch',rvcPitch.value);d.append('project_id',rvcProject.value);try{const job=await json('/api/workflow/voice-conversion',{method:'POST',body:d});show('rvcResult',job);pollRvc(job.id)}catch(e){show('rvcResult',e.message)}}
 async function pollRvc(id){const timer=setInterval(async()=>{try{const job=await json('/api/jobs/'+id);show('rvcResult',job);if(['completed','failed','cancelled'].includes(job.status)){clearInterval(timer);if(job.output){rvcPlayer.src=job.output;rvcPlayer.hidden=false}refresh()}}catch(e){clearInterval(timer);show('rvcResult',e.message)}},400)}

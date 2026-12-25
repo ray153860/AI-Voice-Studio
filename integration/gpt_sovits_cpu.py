@@ -63,7 +63,7 @@ def prepare(root):
     return reference, transcript
 
 
-async def browser_check(app, outputs):
+async def browser_check(app, outputs, reference, transcript):
     import uvicorn
     from playwright.async_api import async_playwright
 
@@ -71,7 +71,7 @@ async def browser_check(app, outputs):
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=8765, access_log=False))
     task = asyncio.create_task(server.serve())
     try:
-        async with asyncio.timeout(60):
+        async with asyncio.timeout(360):
             while not server.started:
                 if task.done():
                     raise RuntimeError("Studio failed to start")
@@ -97,6 +97,18 @@ async def browser_check(app, outputs):
                     )
                     if not 0.4 <= seconds <= 20:
                         raise ValueError("Unexpected browser duration")
+                await page.locator("#ttsText").fill("现在测试语速。")
+                await page.locator("#ttsPrompt").fill(transcript)
+                await page.locator("#ttsReference").set_input_files({
+                    "name": "public.wav", "mimeType": "audio/wav", "buffer": reference,
+                })
+                await page.locator("#ttsSubmit").click()
+                await page.locator("#ttsDownload").wait_for(state="visible", timeout=310000)
+                output = await page.locator("#ttsDownload").get_attribute("href")
+                if not output or output in outputs or not output.startswith("/api/outputs/"):
+                    raise RuntimeError("UI did not expose a fresh output")
+                if await page.locator("#ttsPlayer").get_attribute("src") != output:
+                    raise RuntimeError("Player and download refer to different outputs")
                 if errors:
                     raise RuntimeError(str(errors))
                 await browser.close()
@@ -157,7 +169,7 @@ async def check(proc, reference, transcript):
                 "rms": rms, "peak": float(np.abs(signal).max()),
                 "clipped_ratio": float(np.mean(np.abs(signal) >= 0.999)),
             }), flush=True)
-        await browser_check(app, outputs)
+        await browser_check(app, outputs, reference, transcript)
 
 
 if __name__ == "__main__":

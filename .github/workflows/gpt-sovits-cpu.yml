@@ -9,6 +9,8 @@ on:
       - integration/check_transcript.py
       - integration/sovits-requirements.txt
       - src/voice_studio/adapters/gpt_sovits.py
+      - src/voice_studio/ui.py
+      - src/voice_studio/app.py
 permissions:
   contents: read
 jobs:
