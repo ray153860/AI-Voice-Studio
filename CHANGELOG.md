@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Run a real GPT-SoVITS v2 CPU integration test with public-domain speech, Chrome decoding and independent ASR diagnostics.
+- Choose prompt and output languages independently, adjust speed, keep seeds on retry and download speech directly. Reject malformed, non-finite and silent WAV output.
+
 - Verify real HTDemucs with licensed speech on CPU. Decode and validate both stems before publishing and clean intermediate files.
 - Preview and remix completed separation jobs directly, including retries after a restart.
 

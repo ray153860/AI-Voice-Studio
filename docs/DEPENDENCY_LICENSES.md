@@ -31,3 +31,17 @@ GPT-SoVITS、Applio、Demucs、DiffSinger、OpenUtau、NNSVS 等不会作为本�
 
 
 独立集成测试使用的 Demucs 权重来源与 FSDD 录音许可见 [CPU 验证记录](DEMUCS_CPU.md)。两者均不放入项目发布包。
+
+## GPT-SoVITS CPU 集成测试
+
+以下资源只在独立验证任务使用，不进入应用依赖、仓库或 Windows 发布包。工作流在下载后核验四个权重的 SHA-256，校验值见 [集成脚本](../integration/gpt_sovits_cpu.py)。摘要用于识别文件变更，无法证明再分发许可。
+
+| 资源 | 来源及使用边界 |
+|---|---|
+| GPT-SoVITS 引擎 | [上游源码许可](https://github.com/RVC-Boss/GPT-SoVITS/blob/main/LICENSE)为 MIT。仅运行 API v2 |
+| GPT、SoVITS、HuBERT、RoBERTa | [lj1995 模型仓库](https://huggingface.co/lj1995/GPT-SoVITS)标注 MIT。相关上游 [Chinese HuBERT](https://huggingface.co/TencentGameMate/chinese-hubert-base) 标注 MIT，[中文 RoBERTa](https://huggingface.co/hfl/chinese-roberta-wwm-ext-large) 标注 Apache-2.0。此处按各自模型卡记录，未核实镜像与原版逐字节一致性 |
+| 参考语音与原文 | [LJ Speech 数据说明](https://keithito.com/LJ-Speech-Dataset/)标明在美国为公有领域。仅用于本项目短句验证，未获得任何代言或身份使用授权 |
+| 语言检测 | 中文分词流程使用 fast-langdetect。[fastText 语种识别权重](https://fasttext.cc/docs/en/language-identification.html)采用 CC BY-SA 3.0，仅由外部引擎临时使用 |
+| 回读模型 | [openai/whisper-base](https://huggingface.co/openai/whisper-base) 模型卡标注 Apache-2.0，使用固定版本的 safetensors 权重 |
+
+隔离环境的 Python 依赖见 [sovits-requirements.txt](../integration/sovits-requirements.txt)，并使用 FFmpeg 和 NLTK 数据。主程序的依赖报告不覆盖此独立环境。不得把此说明当作整套环境的再分发许可。
