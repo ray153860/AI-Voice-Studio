@@ -1108,6 +1108,7 @@ async def tts_workflow(
     text_lang: str = Form(default="zh"),
     prompt_lang: str = Form(default="zh"),
     prompt_text: str = Form(default=""),
+    speed_factor: float = Form(default=1.0, ge=0.5, le=2.0),
     project_id: str = Form(default=""),
     asset_id: str = Form(default=""),
 ):
@@ -1122,24 +1123,25 @@ async def tts_workflow(
         raise HTTPException(400, "text is required")
     jid = uuid.uuid4().hex
     if asset_id:
-        asset = store.get_audio_asset(asset_id)
-        if not asset or asset.get("project_id") != project_id:
-            raise HTTPException(400, "audio asset must belong to the selected project")
-        stored_name = asset.get("stored_name", "")
-        source = ASSETS / stored_name
-        if not stored_name or Path(stored_name).name != stored_name or not source.is_file():
-            raise HTTPException(404, "audio asset file is missing")
-        safe = asset["name"]
+        source, safe = project_track(project_id, asset_id)
     else:
         safe = Path(reference_audio.filename or "reference.wav").name
         source = INBOX / f"{jid}_{safe}"
         await save_upload_limited(reference_audio, source, MAX_AUDIO_UPLOAD_BYTES, "audio")
     try:
         metadata = inspect_audio(source)
+        if not 3 <= metadata["duration"] <= 10:
+            raise ValueError("GPT-SoVITS v2 参考音频需为 3 至 10 秒")
     except (RuntimeError, ValueError, OSError, sf.LibsndfileError) as error:
         if not asset_id:
             source.unlink(missing_ok=True)
         raise HTTPException(400, str(error)) from error
+    parameters = {
+        "text_lang": text_lang,
+        "prompt_lang": prompt_lang,
+        "prompt_text": prompt_text.strip(),
+        "speed_factor": speed_factor,
+    }
     jobs[jid] = {
         "id": jid,
         "type": "tts",
@@ -1151,11 +1153,7 @@ async def tts_workflow(
         "retry": {
             "reference_audio": str(source),
             "text": text.strip(),
-            "parameters": {
-                "text_lang": text_lang,
-                "prompt_lang": prompt_lang,
-                "prompt_text": prompt_text,
-            },
+            "parameters": parameters,
         },
         "log": [],
     }
@@ -1163,7 +1161,7 @@ async def tts_workflow(
     request = EngineRequest(
         text=text.strip(),
         reference_audio=str(source),
-        parameters={"text_lang": text_lang, "prompt_lang": prompt_lang, "prompt_text": prompt_text},
+        parameters=parameters,
     )
     bg.add_task(run_tts_job, jid, engine_url, request)
     return jobs[jid]
@@ -1425,8 +1423,12 @@ async def retry_job(jid, bg: BackgroundTasks):
         if not engine_url:
             raise HTTPException(503, "GPT-SoVITS engine URL is not configured")
         retry = job.get("retry") or {}
-        reference_audio = Path(retry.get("reference_audio", ""))
-        if not reference_audio.is_file():
+        if job.get("source_asset_id"):
+            reference_audio, _ = project_track(job.get("project_id", ""), job["source_asset_id"])
+            retry = {**retry, "reference_audio": str(reference_audio)}
+        else:
+            reference_audio = Path(retry.get("reference_audio", ""))
+        if reference_audio.is_symlink() or not reference_audio.is_file():
             raise HTTPException(404, "original reference audio is missing")
         new_id = uuid.uuid4().hex
         jobs[new_id] = {

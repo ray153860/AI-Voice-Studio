@@ -2,6 +2,7 @@ import uuid
 from pathlib import Path
 
 import httpx
+import numpy as np
 import soundfile as sf
 
 from ..engines import EngineRequest, EngineResult
@@ -45,25 +46,44 @@ class GptSovitsAdapter:
             base_url=self.base_url,
             timeout=self.timeout_seconds,
             transport=self.transport,
+            trust_env=False,
         ) as client:
             response = await client.post("/tts", json=payload)
         if response.status_code != 200:
             try:
-                detail = response.json().get("message", response.text)
+                body = response.json()
+                detail = body.get("message", response.text) if isinstance(body, dict) else response.text
             except ValueError:
                 detail = response.text
             raise RuntimeError(f"GPT-SoVITS request failed ({response.status_code}): {detail}")
         self.output_dir.mkdir(parents=True, exist_ok=True)
         output = self.output_dir / f"gpt-sovits-{uuid.uuid4().hex}.wav"
-        output.write_bytes(response.content)
         try:
+            output.write_bytes(response.content)
             info = sf.info(output)
-        except (RuntimeError, sf.LibsndfileError) as error:
+            if info.format not in {"WAV", "WAVEX"} or not info.frames:
+                raise ValueError("Missing WAV frames")
+            peak = 0.0
+            frames = 0
+            for block in sf.blocks(output, blocksize=65536, dtype="float32"):
+                if not np.isfinite(block).all():
+                    raise ValueError("Non-finite samples")
+                peak = max(peak, float(np.max(np.abs(block))))
+                frames += len(block)
+            if not peak or frames != info.frames:
+                raise ValueError("Silent or incomplete speech")
+        except (RuntimeError, ValueError, OSError) as error:
             output.unlink(missing_ok=True)
             raise RuntimeError("GPT-SoVITS returned an invalid WAV response") from error
         return EngineResult(
             output_audio=str(output),
             sample_rate=info.samplerate,
             engine=self.name,
-            metadata={"duration": info.duration, "api": f"{self.base_url}/tts"},
+            metadata={
+                "duration": info.duration,
+                "peak": peak,
+                "text_lang": payload["text_lang"],
+                "prompt_lang": payload["prompt_lang"],
+                "speed_factor": payload["speed_factor"],
+            },
         )

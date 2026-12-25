@@ -1,4 +1,6 @@
 # Isolated inference only. Install CPU torch and torchaudio first.
+torch==2.8.0+cpu
+torchaudio==2.8.0+cpu
 numpy<2
 scipy
 librosa==0.10.2
@@ -27,7 +29,8 @@ opencc
 fastapi>=0.115.2,<0.120
 uvicorn
 pydantic==2.10.6
-x_transformers
+x_transformers==2.3.1
 einops
 soundfile
 nltk>=3.9
+accelerate==1.10.1

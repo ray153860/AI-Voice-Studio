@@ -86,6 +86,9 @@ def test_home_exposes_diffsinger_submission_controls():
     assert 'id="coverAsset"' in response.text
     assert "loadCoverAssetOptions()" in response.text
     assert 'id="ttsAsset"' in response.text
+    assert 'id="ttsLanguage"' in response.text
+    assert 'id="ttsPromptLanguage"' in response.text
+    assert 'id="ttsSpeed"' in response.text
     assert "loadTtsAssetOptions()" in response.text
 
 
@@ -579,7 +582,7 @@ def test_tts_workflow_with_simulated_adapter(tmp_path, monkeypatch):
     store = Store(tmp_path / "studio.sqlite3")
     store.create_project("tts-project", "TTS Project")
     asset_source = assets / "asset_reference.wav"
-    sf.write(asset_source, np.zeros(8000, dtype="float32"), 16000)
+    sf.write(asset_source, np.full(64000, 0.1, dtype="float32"), 16000)
     store.save_audio_asset(
         {
             "id": "tts-asset",
@@ -592,6 +595,7 @@ def test_tts_workflow_with_simulated_adapter(tmp_path, monkeypatch):
     app_module.jobs.clear()
     app_module.cancel_flags.clear()
     references = []
+    params = []
 
     class FakeAdapter:
         def __init__(self, base_url, output_dir):
@@ -599,17 +603,18 @@ def test_tts_workflow_with_simulated_adapter(tmp_path, monkeypatch):
 
         async def run(self, request):
             references.append(Path(request.reference_audio))
+            params.append(request.parameters)
             target = self.output_dir / "simulated.wav"
             sf.write(target, np.zeros(2400, dtype="float32"), 24000)
             return EngineResult(str(target), 24000, "simulated-gpt-sovits", {"duration": 0.1})
 
     monkeypatch.setattr(app_module, "GptSovitsAdapter", FakeAdapter)
     reference = io.BytesIO()
-    sf.write(reference, np.zeros(8000, dtype="float32"), 16000, format="WAV")
+    sf.write(reference, np.full(64000, 0.1, dtype="float32"), 16000, format="WAV")
     client = ApiClient(app_module.app)
     response = client.post(
         "/api/workflow/tts",
-        data={"text": "测试", "text_lang": "zh", "prompt_lang": "zh", "project_id": "tts-project"},
+        data={"text": "测试", "text_lang": "zh", "prompt_lang": "en", "speed_factor": "1.25", "project_id": "tts-project"},
         files={"reference_audio": ("reference.wav", reference.getvalue(), "audio/wav")},
     )
 
@@ -630,6 +635,9 @@ def test_tts_workflow_with_simulated_adapter(tmp_path, monkeypatch):
     assert retried_job["log"][0] == f"retried from {job['id']}"
     assert retried_job["result"]["engine"] == "simulated-gpt-sovits"
 
+    assert params[0] == params[1]
+    assert params[0]["prompt_lang"] == "en"
+    assert params[0]["speed_factor"] == 1.25
     reused = client.post(
         "/api/workflow/tts",
         data={"text": "复用", "project_id": "tts-project", "asset_id": "tts-asset"},
@@ -643,6 +651,10 @@ def test_tts_workflow_with_simulated_adapter(tmp_path, monkeypatch):
     reused_retry = client.post(f"/api/jobs/{reused_job['id']}/retry")
     assert reused_retry.status_code == 200
     assert client.get(f"/api/jobs/{reused_retry.json()['id']}").json()["source_asset_id"] == "tts-asset"
+    asset = store.get_audio_asset("tts-asset")
+    store.save_audio_asset({**asset, "project_id": "other"})
+    assert client.post(f"/api/jobs/{reused_job['id']}/retry").status_code == 400
+    assert asset_source.is_file()
 
 
 def test_tts_workflow_rejects_unknown_project_before_upload(tmp_path, monkeypatch):
@@ -1776,4 +1788,20 @@ def test_quality_invalid_samples_cleaned_on_both_routes(tmp_path, monkeypatch):
         response = client.post(f"/api/audio/{route}", files=files)
         assert response.status_code == 400
         assert "non-finite" in response.json()["detail"]
+        assert not list(tmp_path.iterdir())
+
+
+def test_tts_v2_rejects_invalid_duration_and_speed_before_inference(tmp_path, monkeypatch):
+    monkeypatch.setenv("GPT_SOVITS_URL", "http://engine.test")
+    monkeypatch.setattr(app_module, "INBOX", tmp_path)
+    client = ApiClient(app_module.app)
+    for seconds, speed, expected in ((2, "1", 400), (11, "1", 400), (4, "2.5", 422)):
+        audio = io.BytesIO()
+        sf.write(audio, np.full(8000 * seconds, 0.2), 8000, format="WAV")
+        response = client.post(
+            "/api/workflow/tts",
+            data={"text": "test", "speed_factor": speed},
+            files={"reference_audio": ("voice.wav", audio.getvalue(), "audio/wav")},
+        )
+        assert response.status_code == expected
         assert not list(tmp_path.iterdir())
