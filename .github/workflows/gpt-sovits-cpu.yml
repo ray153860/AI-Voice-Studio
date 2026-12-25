@@ -1,0 +1,50 @@
+name: GPT-SoVITS CPU integration
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/gpt-sovits-cpu]
+    paths:
+      - .github/workflows/gpt-sovits-cpu.yml
+      - integration/gpt_sovits_cpu.py
+      - integration/sovits-requirements.txt
+      - src/voice_studio/adapters/gpt_sovits.py
+permissions:
+  contents: read
+jobs:
+  tts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      OMP_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
+      PIP_NO_CACHE_DIR: "1"
+      HF_HUB_DISABLE_XET: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install Studio
+        run: python -m pip install .
+      - uses: actions/checkout@v4
+        with:
+          repository: RVC-Boss/GPT-SoVITS
+          ref: 6d51ffceafbf240145619af4c92408a6e54b7924
+          path: upstream
+          persist-credentials: false
+      - name: Install the isolated CPU engine
+        run: |
+          if ! command -v ffmpeg; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          python -m venv "$RUNNER_TEMP/engine"
+          py="$RUNNER_TEMP/engine/bin/python"
+          "$py" -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.8.0 torchaudio==2.8.0
+          "$py" -m pip install -r integration/sovits-requirements.txt
+          "$py" -m pip check
+          "$py" -m nltk.downloader -q cmudict averaged_perceptron_tagger_eng
+      - name: Verify reference-conditioned speech through Studio
+        run: python integration/gpt_sovits_cpu.py upstream "$RUNNER_TEMP/engine/bin/python"
