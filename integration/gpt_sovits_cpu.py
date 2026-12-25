@@ -32,6 +32,8 @@ ORIGIN = "http://127.0.0.1:9880"
 
 
 def prepare(root):
+    # The zh segmenter sets a custom fast-langdetect cache; provision it first.
+    (root / "GPT_SoVITS/pretrained_models/fast_langdetect").mkdir(parents=True, exist_ok=True)
     configs = [
         "chinese-hubert-base/config.json",
         "chinese-hubert-base/preprocessor_config.json",
