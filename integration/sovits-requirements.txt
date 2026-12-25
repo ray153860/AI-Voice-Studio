@@ -38,3 +38,4 @@ matplotlib
 tensorboard
 setuptools<81
 python-multipart>=0.0.20
+resampy==0.4.3
