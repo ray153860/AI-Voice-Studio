@@ -1109,6 +1109,7 @@ async def tts_workflow(
     prompt_lang: str = Form(default="zh"),
     prompt_text: str = Form(default=""),
     speed_factor: float = Form(default=1.0, ge=0.5, le=2.0),
+    seed: int = Form(default=-1, ge=-1, le=2147483647),
     project_id: str = Form(default=""),
     asset_id: str = Form(default=""),
 ):
@@ -1141,6 +1142,7 @@ async def tts_workflow(
         "prompt_lang": prompt_lang,
         "prompt_text": prompt_text.strip(),
         "speed_factor": speed_factor,
+        "seed": seed if seed >= 0 else uuid.uuid4().int % (2**31),
     }
     jobs[jid] = {
         "id": jid,

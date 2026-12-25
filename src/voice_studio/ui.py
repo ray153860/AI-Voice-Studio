@@ -10,6 +10,7 @@ PAGE = """<!doctype html>
 <section><h2>音频处理</h2><select id="audioProject" onchange="loadAudioAssetOptions()"><option value="">不关联项目</option></select><select id="audioAsset"><option value="">或选择项目素材</option></select><input id="audioFile" type="file" accept="audio/*"><button onclick="runAudio()">校验并标准化 WAV</button><pre id="audioResult">上传新文件，或选择同一项目中已登记的音频素材</pre><audio id="player" controls hidden></audio></section>
 <section><h2>AI 念话</h2><select id="ttsProject" onchange="loadTtsAssetOptions()"><option value="">不关联项目</option></select><label>生成语言<select id="ttsLanguage"><option value="zh">中文</option><option value="en">英语</option></select></label>
 <label>语速倍率<input id="ttsSpeed" type="number" min="0.5" max="2" step="0.05" value="1"></label>
+<label>随机种子<input type="number" id="ttsSeed" min="0" max="2147483647" step="1" placeholder="留空自动生成，重试沿用"></label>
 <textarea id="ttsText" placeholder="输入生成文本" style="width:100%;min-height:80px"></textarea><label>参考录音语言<select id="ttsPromptLanguage"><option value="zh">中文</option><option value="en">英语</option></select></label><select id="ttsAsset"><option value="">或选择项目参考音频</option></select><input id="ttsReference" type="file" accept="audio/*"><input id="ttsPrompt" placeholder="参考音频对应文本（可选）"><button id="ttsSubmit" onclick="runTts()">提交 GPT-SoVITS 任务</button><pre id="ttsResult">请选择 3 至 10 秒的授权录音，参考语言需与录音一致。需配置 GPT-SoVITS v2。</pre><audio id="ttsPlayer" controls hidden></audio><a id="ttsDownload" download hidden>下载 WAV</a></section>
 <section><h2>RVC 音色转换</h2><select id="rvcProject" onchange="loadRvcAssetOptions()"><option value="">不关联项目</option></select><select id="rvcAsset"><option value="">或选择项目素材</option></select><input id="rvcInput" type="file" accept="audio/*"><select id="rvcModel"><option value="">请选择 RVC 模型</option></select><select id="rvcIndex"><option value="">不使用索引</option></select><input id="rvcPitch" type="number" value="0" placeholder="移调半音"><button onclick="runRvc()">提交 Applio RVC 任务</button><pre id="rvcResult">上传新文件或复用同项目素材；真实推理仍需要外部 Applio 环境</pre><audio id="rvcPlayer" controls hidden></audio></section>
 <section><h2>AI 翻唱预设</h2><select id="coverProject" onchange="loadCoverAssetOptions()"><option value="">不关联项目</option></select><select id="coverAsset"><option value="">或选择项目素材</option></select><input id="coverSong" type="file" accept="audio/*"><select id="coverModel"><option value="">请选择 RVC 模型</option></select><select id="coverIndex"><option value="">不使用索引</option></select><input id="coverPitch" type="number" value="0" placeholder="移调半音"><input id="coverChunk" type="number" value="0" min="0" step="1" placeholder="分块秒数；0 表示关闭"><input id="coverOverlap" type="number" value="1" min="0.01" step="0.1" placeholder="重叠秒数"><button onclick="runCover()">运行翻唱预设工作流</button><pre id="coverResult">上传新歌曲或复用同项目素材 → 分离 → RVC → 客观质量比较 → 混合</pre><audio id="coverPlayer" controls hidden></audio></section>
@@ -51,6 +52,8 @@ async function runTts(){
   d.append('text_lang',ttsLanguage.value);
   d.append('prompt_lang',ttsPromptLanguage.value);
   d.append('speed_factor',ttsSpeed.value);
+  if(!ttsSeed.reportValidity())return;
+  if(ttsSeed.value)d.append('seed',ttsSeed.value);
   d.append('prompt_text',ttsPrompt.value);
   d.append('project_id',ttsProject.value);
   if(uploaded)d.append('reference_audio',uploaded);
@@ -78,7 +81,7 @@ async function pollTts(id){
         ttsPlayer.hidden=false;
         ttsDownload.href=job.output;
         ttsDownload.hidden=false;
-        show('ttsResult','合成完成 · '+job.result.sample_rate+' Hz · '+Number(job.result.duration).toFixed(2)+' 秒 · '+id);
+        show('ttsResult','合成完成 · '+job.result.sample_rate+' Hz · '+Number(job.result.duration).toFixed(2)+' 秒 · 种子 '+job.result.seed+' · '+id);
       }else show('ttsResult',(job.error||'任务已取消')+' · '+id);
       refresh();
       return;

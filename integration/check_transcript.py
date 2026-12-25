@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 import unicodedata
 
+from opencc import OpenCC
 import soundfile as sf
 import torch
 from scipy.signal import resample_poly
@@ -23,16 +24,23 @@ def verify(folder):
     model = WhisperForConditionalGeneration.from_pretrained(
         MODEL, revision=REV, use_safetensors=True
     ).eval()
-    for lang in ("en", "zh"):
-        signal, rate = sf.read(folder / (lang + ".wav"), always_2d=True, dtype="float32")
+    converter = OpenCC("t2s")
+    for wav in sorted(folder.glob("*.wav")):
+        lang, seed = wav.stem.split("-")
+        signal, rate = sf.read(wav, always_2d=True, dtype="float32")
         audio = resample_poly(signal.mean(axis=1), 16000, rate)
         features = processor(audio, sampling_rate=16000, return_tensors="pt", return_attention_mask=True)
         with torch.inference_mode():
             ids = model.generate(**features, language=lang, task="transcribe", max_new_tokens=48)
         transcript = processor.batch_decode(ids, skip_special_tokens=True)[0]
-        expected = (folder / (lang + ".txt")).read_text(encoding="utf8")
+        expected = wav.with_suffix(".txt").read_text(encoding="utf8")
         ratio = SequenceMatcher(None, normalize(expected), normalize(transcript)).ratio()
-        print(json.dumps({"language": lang, "asr_similarity": round(ratio, 3)}, allow_nan=False))
+        simplified = converter.convert(transcript) if lang == "zh" else transcript
+        score = SequenceMatcher(None, normalize(expected), normalize(simplified)).ratio()
+        print(json.dumps({
+            "language": lang, "seed": seed, "asr_similarity": round(ratio, 3),
+            "simplified_similarity": round(score, 3), "public_test_transcript": transcript,
+        }, ensure_ascii=False, allow_nan=False))
         if not normalize(transcript):
             raise RuntimeError("Empty transcript")
 

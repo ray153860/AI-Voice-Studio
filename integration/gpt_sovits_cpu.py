@@ -114,7 +114,7 @@ async def browser_check(app, outputs, reference, transcript):
                 if errors:
                     raise RuntimeError(str(errors))
                 await browser.close()
-                print("Chrome decoded both speech outputs")
+                print("Chrome decoded all speech outputs and submitted a new job")
     finally:
         server.should_exit = True
         await task
@@ -139,19 +139,23 @@ async def check(proc, reference, transcript):
         transport=httpx.ASGITransport(app=app), base_url="http://studio"
     ) as client:
         outputs = []
-        for lang, text in [
-            ("en", "This is a test of the voice studio."),
-            ("zh", "这是一次语音合成测试。"),
+        for lang, seed, text in [
+            ("en", 834520179, "This is a test of the voice studio."),
+            ("zh", 1596617372, "这是一次语音合成测试。"),
+            ("zh", 42, "这是一次语音合成测试。"),
+            ("zh", 2026, "这是一次语音合成测试。"),
         ]:
             response = await client.post(
                 "/api/workflow/tts",
-                data={"text": text, "text_lang": lang, "prompt_lang": "en", "prompt_text": transcript},
+                data={"text": text, "seed": str(seed), "text_lang": lang, "prompt_lang": "en", "prompt_text": transcript},
                 files={"reference_audio": ("public.wav", reference, "audio/wav")},
             )
             jid = response.raise_for_status().json()["id"]
             job = (await client.get(f"/api/jobs/{jid}")).raise_for_status().json()
             if job["status"] != "completed":
                 raise RuntimeError(str(job.get("error", job["log"]))[-1400:])
+            if job["result"]["seed"] != seed:
+                raise RuntimeError("Unexpected TTS seed")
             if job["result"]["engine"] != "gpt-sovits-api-v2":
                 raise RuntimeError("Unexpected engine")
             wav = (await client.get(job["output"])).raise_for_status().content
@@ -163,11 +167,11 @@ async def check(proc, reference, transcript):
             if not np.isfinite(signal).all() or rms < 0.001:
                 raise ValueError("Invalid or silent output")
             folder = Path(os.environ["AI_VOICE_STUDIO_DATA_DIR"])
-            (folder / (lang + ".wav")).write_bytes(wav)
-            (folder / (lang + ".txt")).write_text(text, encoding="utf8")
+            (folder / f"{lang}-{seed}.wav").write_bytes(wav)
+            (folder / f"{lang}-{seed}.txt").write_text(text, encoding="utf8")
             print(json.dumps({
                 "engine": "GPT-SoVITS v2", "device": "cpu", "language": lang,
-                "rate": rate, "frames": len(signal), "channels": signal.shape[1],
+                "seed": seed, "rate": rate, "frames": len(signal), "channels": signal.shape[1],
                 "rms": rms, "peak": float(np.abs(signal).max()),
                 "clipped_ratio": float(np.mean(np.abs(signal) >= 0.999)),
             }), flush=True)

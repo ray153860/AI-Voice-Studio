@@ -638,15 +638,17 @@ def test_tts_workflow_with_simulated_adapter(tmp_path, monkeypatch):
     assert params[0] == params[1]
     assert params[0]["prompt_lang"] == "en"
     assert params[0]["speed_factor"] == 1.25
+    assert 0 <= params[0]["seed"] <= 2147483647
     reused = client.post(
         "/api/workflow/tts",
-        data={"text": "复用", "project_id": "tts-project", "asset_id": "tts-asset"},
+        data={"text": "复用", "seed": "42", "project_id": "tts-project", "asset_id": "tts-asset"},
     )
     assert reused.status_code == 200
     reused_job = client.get(f"/api/jobs/{reused.json()['id']}").json()
     assert reused_job["status"] == "completed"
     assert reused_job["source_asset_id"] == "tts-asset"
     assert references[-1] == asset_source
+    assert params[-1]["seed"] == 42
 
     reused_retry = client.post(f"/api/jobs/{reused_job['id']}/retry")
     assert reused_retry.status_code == 200

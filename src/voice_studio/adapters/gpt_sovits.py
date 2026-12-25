@@ -39,6 +39,7 @@ class GptSovitsAdapter:
             "temperature": params.get("temperature", 1),
             "text_split_method": params.get("text_split_method", "cut5"),
             "speed_factor": params.get("speed_factor", 1.0),
+            "seed": params.get("seed", -1),
             "media_type": "wav",
             "streaming_mode": False,
         }
@@ -84,6 +85,7 @@ class GptSovitsAdapter:
             metadata={
                 "duration": info.duration,
                 "peak": peak,
+                "seed": payload["seed"],
                 "text_lang": payload["text_lang"],
                 "prompt_lang": payload["prompt_lang"],
                 "speed_factor": payload["speed_factor"],
