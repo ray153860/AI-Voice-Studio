@@ -19,6 +19,22 @@ FIXTURE = (
 MODEL = "955717e8-8726e21a.th"
 
 
+def prepare_checkpoint():
+    # Pin the file observed from the official server in the first CPU run.
+    target = Path(os.environ["TORCH_HOME"]) / "hub" / "checkpoints" / MODEL
+    target.parent.mkdir(parents=True, exist_ok=True)
+    url = "https://dl.fbaipublicfiles.com/demucs/hybrid_transformer/" + MODEL
+    digest = hashlib.sha256()
+    with httpx.stream("GET", url, timeout=90) as response, target.open("xb") as output:
+        response.raise_for_status()
+        for chunk in response.iter_bytes():
+            digest.update(chunk)
+            output.write(chunk)
+    if digest.hexdigest() != "8726e21a993978c7ba086d3872e7608d7d5bfca646ca4aca459ffda844faa8b4":
+        raise ValueError("Checkpoint changed, review before use")
+    return digest.hexdigest()
+
+
 def decode(wav):
     samples, rate = sf.read(io.BytesIO(wav), always_2d=True)
     if rate != 44100 or not np.isfinite(samples).all() or samples.shape[1] != 2:
@@ -31,6 +47,7 @@ def decode(wav):
 async def exercise():
     from voice_studio.app import app
 
+    digest = prepare_checkpoint()
     source = httpx.get(FIXTURE, timeout=45).raise_for_status().content
     info = sf.info(io.BytesIO(source))
     if info.samplerate != 8000 or info.channels != 1 or not 0.1 < info.duration < 2:
@@ -50,9 +67,18 @@ async def exercise():
         if job["result"]["engine"] != "demucs-cli":
             raise RuntimeError("Unexpected engine")
         stems = {}
+        files = {}
         for key in ("vocals", "accompaniment"):
             data = (await client.get(job["artifacts"][key])).raise_for_status().content
             stems[key] = decode(data)
+            files[key] = (key + ".wav", data, "audio/wav")
+        mixed = (await client.post("/api/workflow/mix", files=files)).raise_for_status().json()
+        mix_job = (await client.get("/api/jobs/" + mixed["id"])).raise_for_status().json()
+        if mix_job["status"] != "completed":
+            raise RuntimeError("Studio remix failed")
+        rendered = decode((await client.get(mix_job["output"])).raise_for_status().content)
+        if list(Path(os.environ["AI_VOICE_STUDIO_DATA_DIR"]).glob("outputs/demucs-*")):
+            raise RuntimeError("Temporary stems left behind")
     vocals, backing = stems.values()
     if vocals.shape != backing.shape or abs(len(vocals) - info.duration * 44100) > 2:
         raise ValueError("Stem length mismatch")
@@ -64,14 +90,12 @@ async def exercise():
     raw, _ = sf.read(io.BytesIO(source))
     reference = resample_poly(raw, 441, 80)
     n = min(len(reference), len(vocals))
-    remix = (vocals + backing)[:n].mean(axis=1)
+    if rendered.shape != vocals.shape:
+        raise ValueError("Unexpected remix dimensions")
+    remix = rendered[:n].mean(axis=1)
     correlation = float(np.corrcoef(remix, reference[:n])[0, 1])
     if not np.isfinite(correlation) or correlation < 0.90:
         raise ValueError(f"Unexpected reconstruction correlation {correlation}")
-    checkpoint = Path(os.environ["TORCH_HOME"]) / "hub" / "checkpoints" / MODEL
-    digest = hashlib.sha256(checkpoint.read_bytes()).hexdigest()
-    if not digest.startswith("8726e21a"):
-        raise ValueError("Checkpoint does not match upstream hash prefix")
     print(json.dumps({
         "engine": job["result"]["engine"], "device": "cpu", "model_sha256": digest,
         "rate": 44100, "frames": len(vocals), "channels": 2,
